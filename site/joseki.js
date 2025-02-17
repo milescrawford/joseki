@@ -528,6 +528,7 @@ const EMPTY_SCORE = {
             document.getElementById('save-warning').className += ' d-none';
         }
         mainBoard(handleEditAdd, true);
+        game = new WGo.Game();
         loadJosekiData(resetEdit);
 
         // Initialize with moves from url if present
