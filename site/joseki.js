@@ -44,6 +44,7 @@ const EMPTY_SCORE = {
     var msgObj;
     var running = false;
     var scoreCounters = {};
+    var movesParamHandled = false;
 
     // Scoring
     var score;
@@ -528,22 +529,8 @@ const EMPTY_SCORE = {
             document.getElementById('save-warning').className += ' d-none';
         }
         mainBoard(handleEditAdd, true);
-        game = new WGo.Game();
         loadJosekiData(resetEdit);
 
-        // Initialize with moves from url if present
-        let movesParam = new URLSearchParams(window.location.search).get('moves')
-        if (movesParam) {
-            movesPlayed = JSON.parse(decodeURIComponent(movesParam))
-            for(const mv of movesPlayed){
-                let move = parseMove(mv)
-                if( move.type == PASS ){
-                    handleEditPass()
-                }else{
-                    handleEditAdd(move.x, move.y)
-                }
-            }
-        }
     }
 
     function resetEdit(id) {
@@ -705,6 +692,21 @@ const EMPTY_SCORE = {
         }
 
         setAllowAutoStone();
+
+        // Initialize with moves from url if present and the first time
+        let movesParam = new URLSearchParams(window.location.search).get('moves')
+        if (movesParam && !movesParamHandled) {
+            movesParamHandled = true;
+            movesPlayed = JSON.parse(decodeURIComponent(movesParam))
+            for(const mv of movesPlayed){
+                let move = parseMove(mv)
+                if( move.type == PASS ){
+                    handleEditPass()
+                }else{
+                    handleEditAdd(move.x, move.y)
+                }
+            }
+        }
 
     }
 
