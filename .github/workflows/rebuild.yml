@@ -41,7 +41,6 @@ jobs:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/rebuild'
     runs-on: ubuntu-latest
-    environment: staging
     concurrency: deploy-staging
     permissions:
       contents: read
