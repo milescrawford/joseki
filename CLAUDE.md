@@ -4,12 +4,13 @@ A go (baduk) joseki practice app, https://joseki.cat. This is the rebuild on the
 
 ## Layout
 - `packages/core` — all game logic as pure, tested TypeScript: moves, symmetries, Go rules, the practice tree and engine, scoring and streaks, editor rules, the saved-data schema and its upgrades. No browser or AWS code here.
-- `apps/web` — React + Vite frontend (not built yet).
+- `apps/web` — React + Vite frontend. So far: the practice page, SVG board (`src/board/Board.tsx`), and browser storage using the old app's localStorage keys (`src/storage.ts`).
 - `apps/api` — Node.js Lambda API (not built yet).
 - `infra` — AWS CDK (not built yet).
 
 ## Commands
 - `pnpm install`
+- `pnpm dev` — run the web app at http://localhost:5173
 - `pnpm test` — all tests; `pnpm --filter @joseki/core test` for one package
 - `pnpm typecheck`
 

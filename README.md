@@ -11,6 +11,7 @@ Requires Node.js 22+ and pnpm.
 ```
 pnpm install
 pnpm test
+pnpm dev        # practice page at http://localhost:5173
 ```
 
 See `CLAUDE.md` for the layout and conventions.
