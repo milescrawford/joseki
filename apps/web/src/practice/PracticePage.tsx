@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildTree, enabledJosekis, localDate, Practice, recordFailure, recordSuccess, successRatio,
-  type DayScore, type Move, type PracticeEvent,
+  type DayScore, type JosekiData, type Move, type PracticeEvent,
 } from "@joseki/core";
+import { track } from "../analytics";
 import { Board, type Marker } from "../board/Board";
-import { loadDayScore, loadHighScore, loadLocalJoseki, markWelcomeSeen, saveDayScore, saveHighScore, welcomeSeen } from "../storage";
+import type { AppConfig } from "../config";
+import { loadJoseki, loadServerScores, saveServerScore, signedIn } from "../data";
+import { loadDayScore, loadHighScore, markWelcomeSeen, saveDayScore, saveHighScore, welcomeSeen } from "../storage";
 import { useElementWidth } from "./useElementWidth";
 
 const SMALL_THRESHOLD = 600;
@@ -16,12 +19,25 @@ type Outcome =
   | { kind: "fail"; passWasCorrect: boolean; moves: Move[] }
   | { kind: "false_start"; moves: Move[] };
 
-export function PracticePage() {
-  const data = useMemo(loadLocalJoseki, []);
-  const enabledCount = useMemo(() => enabledJosekis(data).length, [data]);
+export function PracticePage({ config }: { config: AppConfig }) {
+  const [data, setData] = useState<JosekiData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const enabledCount = useMemo(() => (data ? enabledJosekis(data).length : 0), [data]);
   const [boxRef, width] = useElementWidth<HTMLDivElement>();
   const small = width < SMALL_THRESHOLD;
-  const tree = useMemo(() => buildTree(data, { smallBoard: small }), [data, small]);
+  const tree = useMemo(() => (data ? buildTree(data, { smallBoard: small }) : null), [data, small]);
+
+  useEffect(() => {
+    loadJoseki(config).then(setData, (e: Error) => setLoadError(e.message));
+    loadServerScores(config).then(
+      (r) => {
+        if (!r) return;
+        setHigh(loadHighScore());
+        setScore((s) => ({ ...s, streak: r.streak }));
+      },
+      (e) => console.error("Could not load scores", e),
+    );
+  }, [config]);
 
   const practice = useRef<Practice | null>(null);
   const busy = useRef(false);
@@ -53,8 +69,10 @@ export function PracticePage() {
             saveDayScore(next, localDate());
             saveHighScore(next.score);
             setHigh(loadHighScore());
+            saveServerScore(config, next.score).catch((err) => console.error("Could not save score", err));
             return next;
           });
+          track({ name: "practice", label: "success" });
           setOutcome({ kind: "success", comment: e.comment });
         } else {
           const ghosts: Marker[] = e.expected.flatMap((m) => (m.kind === "play" ? [{ kind: "ghost", x: m.x, y: m.y } as Marker] : []));
@@ -64,8 +82,10 @@ export function PracticePage() {
             setScore((s) => {
               const next = recordFailure(s);
               saveDayScore(next, localDate());
+              saveServerScore(config, next.score).catch((err) => console.error("Could not save score", err));
               return next;
             });
+            track({ name: "practice", label: "fail" });
             setOutcome({ kind: "fail", passWasCorrect: e.expected.some((m) => m.kind === "pass"), moves: practice.current!.movesPlayed });
           } else {
             setOutcome({ kind: "false_start", moves: practice.current!.movesPlayed });
@@ -73,10 +93,11 @@ export function PracticePage() {
         }
       }
     },
-    [enabledCount],
+    [enabledCount, config],
   );
 
   const reset = useCallback(async () => {
+    if (!tree) return;
     busy.current = true;
     const p = new Practice(tree);
     practice.current = p;
@@ -97,17 +118,20 @@ export function PracticePage() {
     if (!p || busy.current) return;
     if (p.status !== "playing") return void reset();
     busy.current = true;
+    track({ name: "move" });
     await show(f(p), MOVE_DELAY_MS);
     busy.current = false;
   };
 
   const game = practice.current?.game;
+  if (loadError) return <p className="card danger">Could not load joseki: {loadError}</p>;
   const editLink = (moves: Move[]) => `/edit/?moves=${encodeURIComponent(JSON.stringify(moves))}`;
   const message =
     outcome?.kind === "success" ? { text: "Correct!", tone: "good" as const }
     : outcome?.kind === "fail" ? { text: "Oops!", tone: "bad" as const }
     : outcome?.kind === "false_start" ? { text: "False start!", tone: "neutral" as const }
     : whitePassed ? { text: "White Passed", tone: "neutral" as const }
+    : !data ? { text: "Loading...", tone: "neutral" as const }
     : undefined;
 
   return (
@@ -143,10 +167,12 @@ export function PracticePage() {
             </tbody>
           </table>
         </div>
-        <div className="card warning">
-          <div className="card-header">All Time</div>
-          <p>Log in to save high score and daily streak. (Sign-in comes later in the rebuild.)</p>
-        </div>
+        {!signedIn() && (
+          <div className="card warning">
+            <div className="card-header">All Time</div>
+            <p>Log in to save high score and daily streak.</p>
+          </div>
+        )}
         {whitePassed && !outcome && <div className="card banner warning">White Passed!</div>}
         {outcome?.kind === "fail" && (
           <div className="card danger">

@@ -49,3 +49,29 @@ describe("edit rules", () => {
     expect(addGroup(d, "New").groups.at(-1)).toMatchObject({ name: "New", enabled: true, josekis: [] });
   });
 });
+
+import { parseMovesParam, replay, thumbnailView } from "../src/index.js";
+
+describe("editor helpers", () => {
+  it("frames a corner joseki as a square that includes the corner", () => {
+    const v = thumbnailView([play(15, 3), play(13, 2), play(16, 5)]);
+    expect(v.maxX).toBe(18);
+    expect(v.minY).toBe(0);
+    expect(v.maxX - v.minX).toBe(v.maxY - v.minY);
+  });
+
+  it("shows the whole board for a joseki with no stones", () => {
+    expect(thumbnailView([pass()])).toEqual({ minX: 0, minY: 0, maxX: 18, maxY: 18 });
+  });
+
+  it("replays moves and stops at an illegal one", () => {
+    const r = replay([play(3, 3), pass(), play(3, 3)]);
+    expect(r.applied).toBe(2);
+    expect(r.game.stones()).toEqual([{ x: 3, y: 3, c: "B" }]);
+  });
+
+  it("reads old and new editor links", () => {
+    expect(parseMovesParam(JSON.stringify(["3,3,false", "p,false"]))).toEqual([play(3, 3), pass()]);
+    expect(parseMovesParam(JSON.stringify([{ kind: "play", x: 1, y: 2, auto: true }]))).toEqual([play(1, 2, true)]);
+  });
+});

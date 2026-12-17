@@ -1,4 +1,6 @@
-import { isAuto, type Move } from "./moves.js";
+import { Game } from "./go.js";
+import { isAuto, parseLegacyMove, type Move } from "./moves.js";
+import { MoveSchema } from "./schema.js";
 import type { Joseki, JosekiData, Settings } from "./schema.js";
 
 /** Setup stones may only begin a joseki, unless the user turned that rule off. */
@@ -140,4 +142,52 @@ export function deleteGroup(d: JosekiData, id: number): JosekiData {
   const blocker = deleteGroupBlocker(d, id);
   if (blocker) throw new Error(blocker);
   return { ...d, groups: d.groups.filter((g) => g.id !== id) };
+}
+
+/**
+ * The square part of the board to show in a joseki's thumbnail: the stones'
+ * bounding box plus a margin, snapped to the edge when close, made square.
+ */
+export function thumbnailView(moves: readonly Move[]): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = 18, minY = 18, maxX = 0, maxY = 0;
+  for (const m of moves) {
+    if (m.kind !== "play") continue;
+    minX = Math.min(minX, m.x); minY = Math.min(minY, m.y);
+    maxX = Math.max(maxX, m.x); maxY = Math.max(maxY, m.y);
+  }
+  if (minX > maxX) return { minX: 0, minY: 0, maxX: 18, maxY: 18 };
+  minX = minX < 5 ? 0 : minX - 1;
+  minY = minY < 5 ? 0 : minY - 1;
+  maxX = maxX > 13 ? 18 : maxX + 1;
+  maxY = maxY > 13 ? 18 : maxY + 1;
+  const w = maxX - minX, h = maxY - minY, side = Math.max(w, h);
+  if (w > h) {
+    if (maxY === 18 || minY + side > 18) minY = Math.max(0, maxY - side);
+    else maxY = minY + side;
+  } else if (h > w) {
+    if (maxX === 18 || minX + side > 18) minX = Math.max(0, maxX - side);
+    else maxX = minX + side;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/** Replay moves on a fresh board; stops at the first illegal move. Colors alternate starting with black. */
+export function replay(moves: readonly Move[]): { game: Game; applied: number } {
+  const game = new Game();
+  let applied = 0;
+  for (const m of moves) {
+    if (m.kind === "pass") game.pass();
+    else if (!game.play(m.x, m.y).ok) break;
+    applied++;
+  }
+  return { game, applied };
+}
+
+/** Moves from an editor link (?moves=...): new JSON move objects or the old "x,y,auto" strings. */
+export function parseMovesParam(raw: string): Move[] {
+  const list = JSON.parse(raw) as unknown[];
+  return list.map((m) => {
+    if (typeof m === "string") return parseLegacyMove(m);
+    return MoveSchema.parse(m);
+  });
 }

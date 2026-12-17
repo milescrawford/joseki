@@ -12,6 +12,8 @@ type Props = {
   markers?: Marker[];
   /** Show only the top-right corner (small screens). */
   corner?: boolean;
+  /** Show only this part of the board (thumbnails). Overrides `corner`. */
+  view?: { minX: number; minY: number; maxX: number; maxY: number };
   /** Color of the hover preview stone; omit to disable hover. */
   hoverColor?: Color;
   isValid?: (x: number, y: number) => boolean;
@@ -24,9 +26,11 @@ const N = 19;
 const STAR = [3, 9, 15];
 
 /** A go board drawn as SVG. Coordinates: x = column from left, y = row from top. */
-export function Board({ stones, markers = [], corner, hoverColor, isValid, onPlay, message }: Props) {
+export function Board({ stones, markers = [], corner, view, hoverColor, isValid, onPlay, message }: Props) {
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
-  const view = corner ? "8.2 -0.8 11 11" : "-0.8 -0.8 20.6 20.6";
+  const viewBox = view
+    ? `${view.minX - 0.6} ${view.minY - 0.6} ${view.maxX - view.minX + 1.2} ${view.maxY - view.minY + 1.2}`
+    : corner ? "8.2 -0.8 10.6 10.6" : "-0.8 -0.8 19.6 19.6";
   const occupied = new Set(stones.map((s) => `${s.x},${s.y}`));
 
   const toPoint = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -45,8 +49,8 @@ export function Board({ stones, markers = [], corner, hoverColor, isValid, onPla
 
   return (
     <svg
-      className="board"
-      viewBox={view}
+      className={onPlay ? "board" : "board static"}
+      viewBox={viewBox}
       onMouseMove={(e) => setHover(toPoint(e))}
       onMouseLeave={() => setHover(null)}
       onClick={(e) => {

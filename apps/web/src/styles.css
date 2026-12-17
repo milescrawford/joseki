@@ -44,3 +44,33 @@ table.score th { text-align: left; padding-right: 1rem; font-weight: 600; }
 .modal-backdrop { position: fixed; inset: 0; background: #0008; display: grid; place-items: center; z-index: 10; }
 .modal { background: #fff; padding: 1rem 1.5rem; border-radius: 0.5rem; max-width: 420px; }
 .welcome-cat { height: 120px; float: right; }
+.two-col { display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem; }
+@media (max-width: 700px) { .two-col { grid-template-columns: 1fr; } }
+.board.static { cursor: default; }
+.edit-controls { display: flex; justify-content: space-around; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 0; }
+.card label { display: block; margin: 0.4rem 0; }
+.card textarea { width: 100%; min-height: 4rem; font: inherit; }
+.card select { font: inherit; }
+.card.danger-outline { border-color: var(--danger); }
+.btn.secondary { background: #6c757d; }
+.btn.warning { background: var(--warning); color: #000; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.group { padding: 0.5rem; }
+.group.disabled { opacity: 0.55; }
+.group-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; cursor: pointer; }
+.joseki-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.5rem; margin-top: 0.5rem; }
+.joseki-card { display: flex; gap: 0.5rem; align-items: flex-start; text-align: left; padding: 0.3rem; border: 2px solid #0d6efd; border-radius: var(--radius); background: #fff; font: inherit; cursor: pointer; }
+.joseki-card.selected { background: var(--info); color: #fff; }
+.joseki-card.disabled { opacity: 0.45; }
+.joseki-card .thumb { flex: 0 0 110px; width: 110px; border-radius: 4px; }
+.joseki-comment { white-space: pre-wrap; font-size: 0.9rem; }
+.board-bg { background: var(--board-color); }
+.help { max-width: 760px; line-height: 1.5; }
+.help img { max-width: 60%; display: block; margin: 0 auto; }
+.help-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; align-items: start; }
+.help-grid > .card { grid-column: span 2; margin: 0; }
+.help-grid > .card.wide { grid-column: span 4; }
+.help-grid > .card.half { grid-column: span 3; }
+@media (max-width: 700px) { .help-grid > .card, .help-grid > .card.wide, .help-grid > .card.half { grid-column: span 6; } }
+.card.success-outline { border-color: var(--success); }
+.about-cat { width: 60%; }

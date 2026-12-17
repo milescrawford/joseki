@@ -4,7 +4,7 @@ A go (baduk) joseki practice app, https://joseki.cat. This is the rebuild on the
 
 ## Layout
 - `packages/core` — all game logic as pure, tested TypeScript: moves, symmetries, Go rules, the practice tree and engine, scoring and streaks, editor rules, the saved-data schema and its upgrades. No browser or AWS code here.
-- `apps/web` — React + Vite frontend. So far: the practice page, SVG board (`src/board/Board.tsx`), and browser storage using the old app's localStorage keys (`src/storage.ts`).
+- `apps/web` — React + Vite frontend: pages in `src/practice`, `src/edit`, `src/help`; SVG board in `src/board/Board.tsx`; `src/data.ts` decides local vs. server storage (signed in = server is the source of truth, first sign-in uploads local joseki); `src/storage.ts` uses the old app's localStorage keys; `src/analytics.ts` is Google Analytics (prod only, same events as before).
 - `apps/api` — Node.js Lambda API: `src/app.ts` (routes), `src/store.ts` (DynamoDB, one item per user per kind, keyed by Cognito `sub`). Routes live under `/api/` on the site.
 - `infra` — AWS CDK stack (`lib/joseki-stack.ts`, per-stage settings in `lib/config.ts`): CloudFront serving the web app from S3 and `/api/*` to API Gateway (Cognito JWT authorizer) -> Lambda -> DynamoDB. Reuses the existing Cognito pool `us-east-1_EveEoZbAP` with a new public PKCE app client.
 
