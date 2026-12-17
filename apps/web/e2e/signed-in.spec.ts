@@ -14,6 +14,7 @@ test.describe("signed in", () => {
   test.skip(!deployed || !email || !password, "needs BASE_URL, E2E_EMAIL and E2E_PASSWORD");
 
   async function signIn(page: Page) {
+    await page.addInitScript(() => localStorage.setItem("welcomeSeen", "seen"));
     await page.goto("/");
     await page.getByText("Login", { exact: true }).click();
     await page.waitForURL(/login\.joseki\.cat/);
@@ -46,7 +47,11 @@ test.describe("signed in", () => {
     const box = (await page.locator("svg.board").first().boundingBox())!;
     await page.mouse.click(box.x + ((15 + 0.8) / 19.6) * box.width, box.y + ((3 + 0.8) / 19.6) * box.height);
     await page.locator("textarea").fill(name);
-    await page.getByRole("button", { name: "Save Joseki" }).click();
+    const [saved] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/api/joseki") && r.request().method() === "PUT"),
+      page.getByRole("button", { name: "Save Joseki" }).click(),
+    ]);
+    expect(saved.status()).toBe(200);
     await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible();
 
     // Prove it came from the server: drop the browser copy and reload.
@@ -56,7 +61,11 @@ test.describe("signed in", () => {
 
     page.on("dialog", (d) => void d.accept());
     await page.getByRole("button", { name: new RegExp(name) }).click();
-    await page.getByRole("button", { name: "Delete This Joseki" }).click();
+    const [deleted] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/api/joseki") && r.request().method() === "PUT"),
+      page.getByRole("button", { name: "Delete This Joseki" }).click(),
+    ]);
+    expect(deleted.status()).toBe(200);
     await expect(page.getByRole("button", { name: new RegExp(name) })).toHaveCount(0);
     await page.evaluate(() => localStorage.removeItem("josekis"));
     await page.reload();

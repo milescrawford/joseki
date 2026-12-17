@@ -37,12 +37,13 @@ test.describe("deployed site", () => {
   test("login sends people to the Cognito sign-in page with PKCE", async ({ page }) => {
     await setup(page);
     await page.goto("/");
+    const site = page.url();
     const [req] = await Promise.all([
       page.waitForRequest((r) => r.url().startsWith("https://login.joseki.cat/oauth2/authorize")),
       page.getByText("Login", { exact: true }).click(),
     ]);
     const u = new URL(req.url());
     expect(u.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(u.searchParams.get("redirect_uri")).toBe(new URL("/login/", page.url()).toString());
+    expect(u.searchParams.get("redirect_uri")).toBe(new URL("/login/", site).toString());
   });
 });
