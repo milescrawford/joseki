@@ -1,0 +1,99 @@
+/** Today's score, kept per day on the device. */
+export type DayScore = {
+  sessionAttempts: number;
+  sessionSuccess: number;
+  combo: number;
+  score: number;
+  streak: number;
+  /** Comments of joseki completed today. */
+  unique: Record<string, true>;
+};
+
+export const emptyDayScore = (): DayScore => ({
+  sessionAttempts: 0,
+  sessionSuccess: 0,
+  combo: 0,
+  score: 0,
+  streak: 0,
+  unique: {},
+});
+
+const FACTOR = 5;
+const BIG_FACTOR = 10;
+
+/** Points for one success: moves x combo bonus x collection bonus x variety bonus. */
+export function pointsFor(opts: { playerMoves: number; combo: number; enabledCount: number; uniqueCount: number }): number {
+  const m = (v: number, f: number) => Math.max(Math.log10(v) * f, 1);
+  return Math.round(
+    opts.playerMoves * m(opts.combo, BIG_FACTOR) * m(opts.enabledCount, FACTOR) * m(opts.uniqueCount, FACTOR),
+  );
+}
+
+export function recordSuccess(s: DayScore, opts: { comment: string; playerMoves: number; enabledCount: number }): DayScore {
+  const next: DayScore = { ...s, unique: { ...s.unique, [opts.comment]: true } };
+  next.sessionAttempts += 1;
+  next.sessionSuccess += 1;
+  next.combo += 1;
+  if (s.score === 0) next.streak += 1; // first success today extends the streak
+  next.score += pointsFor({
+    playerMoves: opts.playerMoves,
+    combo: next.combo,
+    enabledCount: opts.enabledCount,
+    uniqueCount: Object.keys(next.unique).length,
+  });
+  return next;
+}
+
+export function recordFailure(s: DayScore): DayScore {
+  return { ...s, sessionAttempts: s.sessionAttempts + 1, combo: 0 };
+}
+
+export const successRatio = (s: DayScore) =>
+  s.sessionAttempts === 0 ? 0 : Math.round((s.sessionSuccess / s.sessionAttempts) * 100);
+
+/** Local calendar date as YYYY-MM-DD. */
+export function localDate(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Accepts padded or unpadded Y-M-D (the old app wrote "2025-1-5"). */
+export function normalizeDate(s: string): string {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (!m) throw new Error(`Bad date: ${s}`);
+  return `${m[1]}-${m[2]!.padStart(2, "0")}-${m[3]!.padStart(2, "0")}`;
+}
+
+const dayNumber = (s: string) => {
+  const [y, mo, d] = normalizeDate(s).split("-").map(Number);
+  return Date.UTC(y!, mo! - 1, d!) / 86_400_000;
+};
+
+/** Saved score history for a signed-in user. */
+export type ScoreHistory = { highScore: number; days: { date: string; score: number }[] };
+
+/** Consecutive days with a score, counting back from `today` (today or yesterday must be present). */
+export function streakAsOf(history: ScoreHistory, today: string): number {
+  let cur = dayNumber(today);
+  let streak = 0;
+  for (let i = history.days.length - 1; i >= 0; i--) {
+    const d = dayNumber(history.days[i]!.date);
+    if (cur - d <= 1) {
+      cur = d;
+      streak++;
+    } else break;
+  }
+  return streak;
+}
+
+/** Merge a day's result into the history, like the old /store-score. */
+export function recordDay(history: ScoreHistory, entry: { date: string; score: number; highScore: number }): ScoreHistory {
+  const date = normalizeDate(entry.date);
+  const days = [...history.days];
+  if (entry.score > 0) {
+    const last = days[days.length - 1];
+    if (last && last.date === date) days[days.length - 1] = { date, score: entry.score };
+    else days.push({ date, score: entry.score });
+  }
+  return { highScore: Math.max(history.highScore, entry.highScore), days };
+}
