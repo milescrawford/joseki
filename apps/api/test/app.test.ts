@@ -60,7 +60,7 @@ describe("API", () => {
     const { call } = setup();
     expect((await call("PUT", "/joseki", { body: { version: 3, groups: "nope" } })).status).toBe(400);
     expect((await call("PUT", "/joseki", { body: "{not json" })).status).toBe(400);
-    expect((await call("PUT", "/joseki", { body: "x".repeat(400_000) })).status).toBe(413);
+    expect((await call("PUT", "/joseki", { body: "x".repeat(4_100_000) })).status).toBe(413);
   });
 
   it("records scores and computes streaks", async () => {
@@ -89,5 +89,27 @@ describe("API behind CloudFront", () => {
     const { call } = setup();
     expect((await call("PUT", "/api/joseki", { body: v2 })).status).toBe(200);
     expect((await call("GET", "/api/joseki")).status).toBe(200);
+  });
+});
+
+import { decodeData, encodeData } from "../src/store.js";
+import { play } from "@joseki/core";
+
+describe("storage encoding", () => {
+  it("round-trips and reads old plain-JSON items", () => {
+    expect(decodeData(encodeData({ a: 1 }))).toEqual({ a: 1 });
+    expect(decodeData('{"a":1}')).toEqual({ a: 1 });
+  });
+
+  it("fits a very large library (2,000 joseki of 15 moves)", async () => {
+    const josekis = Array.from({ length: 2000 }, (_, i) => ({
+      id: i + 1, comment: `Joseki number ${i} with a fairly long description of when to use it`, enabled: true,
+      moves: Array.from({ length: 15 }, (_, k) => play((i + k) % 19, (i * 7 + k) % 19)),
+    }));
+    const data = { version: 3, settings: { allowUnrestrictedAutoStones: false }, groups: [{ id: 1, name: "g", enabled: true, josekis }] };
+    expect(JSON.stringify(data).length).toBeGreaterThan(400_000);
+    expect(encodeData(data).byteLength).toBeLessThan(380_000);
+    const { call } = setup();
+    expect((await call("PUT", "/joseki", { body: data })).status).toBe(200);
   });
 });

@@ -1,9 +1,9 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from "aws-lambda";
 import { normalizeDate, recordDay, streakAsOf, upgradeJosekiData, type ScoreHistory } from "@joseki/core";
-import type { UserStore } from "./store.js";
+import { TooLargeError, type UserStore } from "./store.js";
 
-/** DynamoDB items max out at 400 KB; leave headroom. */
-export const MAX_BODY_BYTES = 350_000;
+/** Request size cap (Lambda allows 6 MB). Stored data is gzipped; see store.ts. */
+export const MAX_BODY_BYTES = 4_000_000;
 
 type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
 type Result = APIGatewayProxyResultV2;
@@ -92,6 +92,7 @@ export function createHandler(store: UserStore) {
       }
     } catch (err) {
       if (err instanceof HttpError) return json(err.status, { error: err.message });
+      if (err instanceof TooLargeError) return json(413, { error: err.message });
       console.error(err);
       return json(500, { error: "Server error" });
     }

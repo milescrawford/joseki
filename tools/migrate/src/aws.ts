@@ -1,8 +1,9 @@
 import { CognitoIdentityProviderClient, ListUsersCommand } from "@aws-sdk/client-cognito-identity-provider";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { gzipSync } from "node:zlib";
 import { GetObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
-import type { Directory, OldUser, Source, Target } from "./migrate.js";
+import type { Directory, Kind, OldFile, OldUser, Source, Target, TargetItem } from "./migrate.js";
 
 const region = "us-east-1";
 
@@ -11,9 +12,9 @@ export class S3Source implements Source {
   private s3 = new S3Client({ region });
   constructor(private bucket: string, private only?: string) {}
 
-  private async read(key: string): Promise<unknown> {
+  private async read(key: string): Promise<OldFile> {
     const r = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
-    return JSON.parse(await r.Body!.transformToString("utf-8"));
+    return { content: JSON.parse(await r.Body!.transformToString("utf-8")), modified: r.LastModified!.toISOString() };
   }
 
   async *users(): AsyncIterable<OldUser> {
@@ -38,7 +39,7 @@ export class S3Source implements Source {
       try {
         if (names.has("joseki.json")) u.joseki = await this.read(`${email}/joseki.json`);
       } catch (e) {
-        u.joseki = { unreadable: String(e) };
+        u.joseki = { content: { unreadable: String(e) }, modified: new Date(0).toISOString() };
       }
       try {
         if (names.has("scores.json")) u.scores = await this.read(`${email}/scores.json`);
@@ -66,13 +67,18 @@ export class CognitoDirectory implements Directory {
 export class DynamoTarget implements Target {
   private doc = DynamoDBDocumentClient.from(new DynamoDBClient({ region }));
   constructor(private table: string) {}
-  async has(sub: string, kind: "JOSEKI" | "SCORES") {
-    const r = await this.doc.send(new GetCommand({ TableName: this.table, Key: { pk: `USER#${sub}`, sk: kind } }));
-    return Boolean(r.Item);
+  async get(sub: string, kind: Kind): Promise<TargetItem | undefined> {
+    const r = await this.doc.send(
+      new GetCommand({ TableName: this.table, Key: { pk: `USER#${sub}`, sk: kind }, ProjectionExpression: "updatedAt, sourceModified" }),
+    );
+    return r.Item ? { updatedAt: String(r.Item.updatedAt ?? ""), sourceModified: r.Item.sourceModified as string | undefined } : undefined;
   }
-  async put(sub: string, kind: "JOSEKI" | "SCORES", value: unknown) {
+  async put(sub: string, kind: Kind, value: unknown, sourceModified: string) {
     await this.doc.send(
-      new PutCommand({ TableName: this.table, Item: { pk: `USER#${sub}`, sk: kind, data: JSON.stringify(value), updatedAt: new Date().toISOString(), migratedFrom: "s3" } }),
+      new PutCommand({
+        TableName: this.table,
+        Item: { pk: `USER#${sub}`, sk: kind, data: gzipSync(JSON.stringify(value)), updatedAt: new Date().toISOString(), sourceModified },
+      }),
     );
   }
 }

@@ -9,8 +9,11 @@ import { migrate } from "./migrate.js";
  *   pnpm --filter @joseki/migrate migrate --table <TableName>            # dry run, changes nothing
  *   pnpm --filter @joseki/migrate migrate --table <TableName> --write    # actually write
  *
+ * Safe to re-run: later runs refresh copies whose old file changed, keep data
+ * users saved on the new site, and report "conflict" when both changed.
+ *
  * Options: --bucket (default joseki), --user-pool (default us-east-1_EveEoZbAP),
- * --only <email> (one user), --overwrite (replace users who already have new data),
+ * --only <email> (one user), --overwrite (also replace data saved on the new site),
  * --report <file> (default migration-report.json; contains emails, keep it private).
  */
 const { values } = parseArgs({
