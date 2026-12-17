@@ -97,3 +97,27 @@ export function recordDay(history: ScoreHistory, entry: { date: string; score: n
   }
   return { highScore: Math.max(history.highScore, entry.highScore), days };
 }
+
+/**
+ * Convert the old app's scores.json ({ highScore, streak: [{ date, score }] },
+ * dates possibly unpadded) to a ScoreHistory. Days are sorted and de-duplicated
+ * (keeping the higher score).
+ */
+export function upgradeScores(input: unknown): ScoreHistory {
+  const o = (input ?? {}) as { highScore?: unknown; streak?: unknown; days?: unknown };
+  const list = Array.isArray(o.days) ? o.days : Array.isArray(o.streak) ? o.streak : [];
+  const byDate = new Map<string, number>();
+  for (const e of list as { date?: unknown; score?: unknown }[]) {
+    if (typeof e?.date !== "string") continue;
+    let date: string;
+    try {
+      date = normalizeDate(e.date);
+    } catch {
+      continue;
+    }
+    const score = Number(e.score) || 0;
+    byDate.set(date, Math.max(score, byDate.get(date) ?? 0));
+  }
+  const days = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, score]) => ({ date, score }));
+  return { highScore: Math.max(0, Number(o.highScore) || 0), days };
+}

@@ -7,6 +7,7 @@ A go (baduk) joseki practice app, https://joseki.cat. This is the rebuild on the
 - `apps/web` — React + Vite frontend: pages in `src/practice`, `src/edit`, `src/help`; SVG board in `src/board/Board.tsx`; `src/data.ts` decides local vs. server storage (signed in = server is the source of truth, first sign-in uploads local joseki); `src/storage.ts` uses the old app's localStorage keys; `src/analytics.ts` is Google Analytics (prod only, same events as before).
 - `apps/api` — Node.js Lambda API: `src/app.ts` (routes), `src/store.ts` (DynamoDB, one item per user per kind, keyed by Cognito `sub`). Routes live under `/api/` on the site.
 - `infra` — AWS CDK stack (`lib/joseki-stack.ts`, per-stage settings in `lib/config.ts`): CloudFront serving the web app from S3 and `/api/*` to API Gateway (Cognito JWT authorizer) -> Lambda -> DynamoDB. Reuses the existing Cognito pool `us-east-1_EveEoZbAP` with a new public PKCE app client.
+- `tools/migrate` — one-off copy of users' data from the old S3 bucket (`joseki`, keys `<email>/joseki.json` and `<email>/scores.json`) into the new DynamoDB table, matching emails to Cognito ids. Dry run unless `--write`; never overwrites existing new data unless `--overwrite`. Its report contains emails and is gitignored.
 
 ## Sign-in
 `apps/web/src/auth.ts`: Cognito hosted UI (login.joseki.cat), code flow with PKCE, tokens in localStorage, refreshed automatically. The site reads `/config.json` (written by the CDK deploy) for the Cognito client id; local dev can set `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID`.

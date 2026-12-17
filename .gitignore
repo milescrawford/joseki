@@ -11,3 +11,4 @@ cdk.out/
 coverage/
 .env*
 .DS_Store
+migration-report*.json

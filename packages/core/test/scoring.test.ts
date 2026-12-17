@@ -44,3 +44,16 @@ describe("scoring", () => {
     expect(h).toEqual({ highScore: 12, days: [{ date: "2026-01-05", score: 8 }] });
   });
 });
+
+import { upgradeScores } from "../src/index.js";
+
+describe("upgradeScores", () => {
+  it("converts the old scores.json", () => {
+    const old = { highScore: 120, streak: [{ date: "2025-1-9", score: 5 }, { date: "2025-1-10", score: 7 }, { date: "2025-01-10", score: 3 }] };
+    expect(upgradeScores(old)).toEqual({ highScore: 120, days: [{ date: "2025-01-09", score: 5 }, { date: "2025-01-10", score: 7 }] });
+  });
+  it("tolerates junk", () => {
+    expect(upgradeScores({ streak: [{ date: "nope" }, null] })).toEqual({ highScore: 0, days: [] });
+    expect(upgradeScores(null)).toEqual({ highScore: 0, days: [] });
+  });
+});
