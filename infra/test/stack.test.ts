@@ -39,6 +39,12 @@ describe("JosekiStack", () => {
     p.hasResourceProperties("AWS::DynamoDB::GlobalTable", { Replicas: [Match.objectLike({ DeletionProtectionEnabled: true })] });
   });
 
+  it("never rewrites API errors into the web page", () => {
+    const dist = Object.values(t.findResources("AWS::CloudFront::Distribution"))[0] as { Properties: { DistributionConfig: Record<string, unknown> } };
+    expect(dist.Properties.DistributionConfig.CustomErrorResponses).toBeUndefined();
+    t.hasResourceProperties("AWS::CloudFront::Function", { FunctionCode: Match.stringLikeRegexp("index.html") });
+  });
+
   it("serves /api/* through CloudFront without caching", () => {
     t.hasResourceProperties("AWS::CloudFront::Distribution", {
       DistributionConfig: Match.objectLike({ CacheBehaviors: [Match.objectLike({ PathPattern: "/api/*" })] }),

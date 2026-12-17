@@ -79,6 +79,15 @@ export class JosekiStack extends Stack {
 
     const api = new apigw.HttpApi(this, "Api", { createDefaultStage: true });
 
+    // Single-page app: page paths like /edit/ load index.html. Done per request on the
+    // site behavior only; distribution-wide error pages would also rewrite the API's 404s.
+    const spaRewrite = new cloudfront.Function(this, "SpaRewrite", {
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      code: cloudfront.FunctionCode.fromInline(
+        'function handler(event) { var r = event.request; if (r.uri.indexOf(".") === -1) { r.uri = "/index.html"; } return r; }',
+      ),
+    });
+
     const distribution = new cloudfront.Distribution(this, "Cdn", {
       defaultRootObject: "index.html",
       domainNames: config.siteDomain ? [config.siteDomain.name] : undefined,
@@ -86,6 +95,7 @@ export class JosekiStack extends Stack {
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(siteBucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        functionAssociations: [{ function: spaRewrite, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
       },
       additionalBehaviors: {
         "/api/*": {
@@ -96,13 +106,6 @@ export class JosekiStack extends Stack {
           originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
         },
       },
-      // Single-page app: unknown paths (e.g. /edit/) load index.html.
-      errorResponses: [403, 404].map((httpStatus) => ({
-        httpStatus,
-        responseHttpStatus: 200,
-        responsePagePath: "/index.html",
-        ttl: Duration.seconds(0),
-      })),
     });
 
     const siteUrl = config.siteDomain

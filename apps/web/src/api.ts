@@ -16,13 +16,18 @@ export class Api {
     });
   }
 
+  private static async json<T>(r: Response): Promise<T> {
+    if (!r.headers.get("content-type")?.includes("application/json")) throw new Error(`Unexpected response from the server (${r.status})`);
+    return (await r.json()) as T;
+  }
+
   /** The user's saved joseki, null if none saved yet, undefined if signed out. */
   async loadJoseki(): Promise<JosekiData | null | undefined> {
     const r = await this.call("GET", "/joseki");
     if (!r) return undefined;
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`Could not load joseki (${r.status})`);
-    return (await r.json()) as JosekiData;
+    return Api.json<JosekiData>(r);
   }
 
   async saveJoseki(d: JosekiData): Promise<void> {
@@ -35,7 +40,7 @@ export class Api {
     if (!r) return undefined;
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`Could not load scores (${r.status})`);
-    return (await r.json()) as { highScore: number; streak: number };
+    return Api.json<{ highScore: number; streak: number }>(r);
   }
 
   async saveScore(s: { date: string; score: number; highScore: number }): Promise<void> {
