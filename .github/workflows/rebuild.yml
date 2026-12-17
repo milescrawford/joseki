@@ -1,0 +1,79 @@
+# Checks every pull request and push for the rebuild; pushes to `rebuild`
+# also deploy staging and verify it. (The old site's deploy is main.yml.)
+name: Rebuild
+
+on:
+  pull_request:
+  push:
+    branches: [rebuild]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rebuild-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --filter @joseki/web build
+      - run: pnpm --filter @joseki/web exec playwright install --with-deps chromium
+      - name: Browser tests against the local build
+        run: pnpm --filter @joseki/web e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-local
+          path: apps/web/test-results
+
+  deploy-staging:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/rebuild'
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency: deploy-staging
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::921103318190:role/joseki-github-deploy
+          aws-region: us-east-1
+      - run: pnpm --filter @joseki/web build
+      - name: Deploy staging
+        working-directory: infra
+        run: npx cdk deploy JosekiCat-staging -c stage=staging --require-approval never --outputs-file cdk-outputs.json
+      - name: Site URL
+        id: site
+        run: echo "url=$(node -p "require('./infra/cdk-outputs.json')['JosekiCat-staging'].SiteUrl")" >> "$GITHUB_OUTPUT"
+      - run: pnpm --filter @joseki/web exec playwright install --with-deps chromium
+      - name: Verify staging (browser, API and signed-in checks)
+        env:
+          BASE_URL: ${{ steps.site.outputs.url }}
+          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+        run: pnpm --filter @joseki/web e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-staging
+          path: apps/web/test-results

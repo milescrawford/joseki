@@ -12,3 +12,6 @@ coverage/
 .env*
 .DS_Store
 migration-report*.json
+test-results/
+playwright-report/
+cdk-outputs.json

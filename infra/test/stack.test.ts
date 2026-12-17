@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { stages } from "../lib/config.js";
+import { GithubDeployStack } from "../lib/github-stack.js";
 import { JosekiStack } from "../lib/joseki-stack.js";
 
 const synth = (stage: "staging" | "prod") =>
@@ -48,6 +49,22 @@ describe("JosekiStack", () => {
   it("serves /api/* through CloudFront without caching", () => {
     t.hasResourceProperties("AWS::CloudFront::Distribution", {
       DistributionConfig: Match.objectLike({ CacheBehaviors: [Match.objectLike({ PathPattern: "/api/*" })] }),
+    });
+  });
+});
+
+describe("GithubDeployStack", () => {
+  const g = Template.fromStack(new GithubDeployStack(new App(), "G", { env: { account: "111111111111", region: "us-east-1" }, repo: "o/r", branches: ["rebuild"] }));
+  it("trusts only the repo's allowed branches", () => {
+    g.hasResourceProperties("AWS::IAM::Role", {
+      AssumeRolePolicyDocument: Match.objectLike({
+        Statement: [Match.objectLike({ Condition: Match.objectLike({ StringLike: { "token.actions.githubusercontent.com:sub": ["repo:o/r:ref:refs/heads/rebuild"] } }) })],
+      }),
+    });
+  });
+  it("can only assume the CDK bootstrap roles", () => {
+    g.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: Match.objectLike({ Statement: Match.arrayWith([Match.objectLike({ Action: "sts:AssumeRole", Resource: "arn:aws:iam::111111111111:role/cdk-*-111111111111-us-east-1" })]) }),
     });
   });
 });

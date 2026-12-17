@@ -12,12 +12,15 @@ A go (baduk) joseki practice app, https://joseki.cat. This is the rebuild on the
 ## Sign-in
 `apps/web/src/auth.ts`: Cognito hosted UI (login.joseki.cat), code flow with PKCE, tokens in localStorage, refreshed automatically. The site reads `/config.json` (written by the CDK deploy) for the Cognito client id; local dev can set `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID`.
 
-## Deploying
+## CI and deploying
+`.github/workflows/rebuild.yml`: every PR and push runs type checks, unit tests and browser tests. Pushes to `rebuild` then deploy staging through the `joseki-github-deploy` role (GitHub OIDC, stack `JosekiCat-github` in `infra/lib/github-stack.ts`) and run the browser tests against staging, signed in with the test account from the `E2E_EMAIL`/`E2E_PASSWORD` secrets. The old site's deploy (`main.yml`, on `master`) is untouched until cutover.
+
 Never deploy without the owner's go-ahead. `pnpm --filter @joseki/web build`, then `cd infra && npx cdk deploy -c stage=staging` (or `prod`). `npx cdk synth` and `pnpm --filter @joseki/infra test` need no AWS access.
 
 ## Commands
 - `pnpm install`
 - `pnpm dev` — run the web app at http://localhost:5173
+- `pnpm --filter @joseki/web e2e` — browser tests (Playwright) against the built app; with `BASE_URL=<site>` they also check a deployed stack, and with `E2E_EMAIL`/`E2E_PASSWORD` (test account, never committed) the signed-in flows
 - `pnpm test` — all tests; `pnpm --filter @joseki/core test` for one package
 - `pnpm typecheck`
 
