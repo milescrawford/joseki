@@ -30,3 +30,11 @@ Never deploy without the owner's go-ahead. `pnpm --filter @joseki/web build`, th
 - Coordinates: `x` is the column from the left, `y` the row from the top, 0-18.
 - The player is always black in practice; the app answers as white.
 - Keep the scoring formula and streak rules unchanged unless asked; users compare scores over time.
+
+## UI and in-browser changes: use the local dev loop
+Do every visual, layout or other in-browser change in the local dev loop first, never by pushing to see it on staging (a staging deploy is slow).
+- Make sure `pnpm dev` is running from the repo root (http://localhost:5173; check with `lsof -iTCP:5173 -sTCP:LISTEN`, start it in the background if not). It uses staging's sign-in and API, so signed-in flows work locally.
+- Edit the files in the working tree; Vite reloads them in the owner's open browser at once. Look at the result yourself too (browser pane or a Playwright screenshot) before reporting.
+- Iterate there until the owner is happy. Don't commit or push until they say so; a push to `rebuild` deploys staging.
+- Before committing, run `pnpm typecheck`, `pnpm test` and `pnpm --filter @joseki/web e2e`.
+- The old site (`site/`, Bootswatch "Sketchy" theme in `apps/web/public/bootstrap.min.css`) is the visual reference; keep new UI in the same style using the theme's Bootstrap classes.
