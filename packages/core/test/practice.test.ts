@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, Practice, play, pass, type JosekiData, type Move } from "../src/index.js";
+import { buildTree, Practice, play, pass, showEvent, type JosekiData, type Move } from "../src/index.js";
 
 const one = (moves: Move[]): JosekiData => ({
   version: 3,
@@ -65,5 +65,27 @@ describe("Practice", () => {
     p.playerPlay(3, 3);
     expect(p.playerPlay(2, 5)).toEqual([]);
     expect(p.status).toBe("playing");
+  });
+});
+
+describe("showEvent", () => {
+  it("adds the played stone and removes captured ones", () => {
+    const before = [{ x: 0, y: 1, c: "W" as const }, { x: 1, y: 0, c: "B" as const }];
+    const after = showEvent(before, { type: "stone", color: "B", x: 0, y: 2, captured: [{ x: 0, y: 1 }], auto: false });
+    expect(after).toEqual([{ x: 1, y: 0, c: "B" }, { x: 0, y: 2, c: "B" }]);
+    expect(before).toHaveLength(2);
+  });
+
+  it("leaves the board alone for other events", () => {
+    const before = [{ x: 3, y: 3, c: "B" as const }];
+    expect(showEvent(before, { type: "pass", color: "W", auto: false })).toBe(before);
+  });
+
+  it("replaying a round's events gives the game's final board", () => {
+    const p = new Practice(buildTree(one([play(3, 3), play(2, 5), play(5, 2)])), seq(0));
+    let shown = p.start().reduce(showEvent, [] as ReturnType<typeof p.game.stones>);
+    shown = p.playerPlay(3, 3).reduce(showEvent, shown);
+    expect(shown).toEqual(expect.arrayContaining(p.game.stones()));
+    expect(shown).toHaveLength(p.game.stones().length);
   });
 });

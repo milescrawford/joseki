@@ -12,6 +12,19 @@ export type PracticeEvent =
   /** The player's first move started no joseki. Not scored. */
   | { type: "false_start"; move: Move; expected: Move[] };
 
+/** A stone on the board as the UI shows it. */
+export type ShownStone = Point & { c: Color };
+
+/**
+ * The board the player sees after one more event is shown. Practice methods apply all their moves
+ * at once; the UI replays the events with delays, so it draws from this instead of the live game.
+ */
+export function showEvent(stones: ShownStone[], e: PracticeEvent): ShownStone[] {
+  if (e.type !== "stone") return stones;
+  const gone = new Set(e.captured.map((p) => `${p.x},${p.y}`));
+  return [...stones.filter((s) => !gone.has(`${s.x},${s.y}`)), { x: e.x, y: e.y, c: e.color }];
+}
+
 export type PracticeStatus = "playing" | "success" | "fail" | "false_start";
 
 /**

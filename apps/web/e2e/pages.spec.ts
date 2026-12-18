@@ -17,7 +17,7 @@ test.describe("practice", () => {
     await page.goto("/");
     await expect(page.locator("svg.board")).toBeVisible();
     await clickPoint(page, 3, 3);
-    await expect(page.locator("svg.board circle[cx='2'][cy='5']")).toHaveCount(1, { timeout: 5000 }); // white answers
+    await expect(page.locator("svg.board circle[cx='2'][cy='5'][r='0.47']")).toHaveCount(1, { timeout: 5000 }); // white answers
     await page.waitForTimeout(300); // clicks are ignored while the reply animates
     await clickPoint(page, 5, 2);
     await expect(page.getByText("Hooray!")).toBeVisible();
@@ -38,7 +38,7 @@ test.describe("practice", () => {
     await setup(page);
     await page.goto("/");
     await clickPoint(page, 3, 3);
-    await expect(page.locator("svg.board circle[cx='2'][cy='5']")).toHaveCount(1, { timeout: 5000 });
+    await expect(page.locator("svg.board circle[cx='2'][cy='5'][r='0.47']")).toHaveCount(1, { timeout: 5000 });
     await page.waitForTimeout(300);
     await clickPoint(page, 10, 10);
     await expect(page.getByText("Not a correct move.")).toBeVisible();

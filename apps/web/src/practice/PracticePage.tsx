@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  buildTree, enabledJosekis, localDate, Practice, recordFailure, recordSuccess, successRatio,
-  type DayScore, type JosekiData, type Move, type PracticeEvent,
+  buildTree, enabledJosekis, localDate, Practice, recordFailure, recordSuccess, showEvent, successRatio,
+  type DayScore, type ShownStone, type JosekiData, type Move, type PracticeEvent,
 } from "@joseki/core";
 import { track } from "../analytics";
 import { Board, type Marker } from "../board/Board";
@@ -44,6 +44,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
   const [, setTick] = useState(0);
   const redraw = () => setTick((t) => t + 1);
   const [markers, setMarkers] = useState<Marker[]>([]);
+  /** The stones shown so far; the game itself is already ahead while white's answer is delayed. */
+  const [shown, setShown] = useState<ShownStone[]>([]);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [whitePassed, setWhitePassed] = useState(false);
   const [score, setScore] = useState<DayScore>(() => loadDayScore());
@@ -56,6 +58,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
       for (const e of events) {
         if (e.type === "stone") {
           if (e.color === "W" || e.auto) await sleep(delay);
+          // Stone and last-move marker change in the same render.
+          setShown((s) => showEvent(s, e));
           setMarkers([{ kind: "last", x: e.x, y: e.y }]);
           setWhitePassed(false);
           redraw();
@@ -103,6 +107,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
     practice.current = p;
     setOutcome(null);
     setMarkers([]);
+    setShown([]);
     setWhitePassed(false);
     redraw();
     await show(p.start(), 0);
@@ -146,7 +151,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
       <div className="col-sm-8 mb-2">
         <div ref={boxRef} className="card board-bg">
           <Board
-            stones={game?.stones() ?? []}
+            stones={shown}
             markers={markers}
             corner={small}
             hoverColor={outcome ? undefined : "B"}
