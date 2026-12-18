@@ -1,76 +1,108 @@
+/*
+ * Look and feel comes from the original site's Bootswatch "Sketchy" theme (public/bootstrap.min.css).
+ * The rules below are the original site's style.css, plus what the SVG board needs.
+ */
 :root {
   --board-color: #ffe498;
-  --info: #17a2b8;
-  --success: #28a745;
-  --danger: #dc3545;
-  --warning: #ffc107;
-  --radius: 4px 4px 4px 4px / 17px 17px 17px 4px;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --bg-light: #00000008;
+  --small-board: 150px;
+  --border-radius: 4px 4px 4px 4px/17px 17px 17px 4px;
 }
-* { box-sizing: border-box; }
-body { margin: 0; overflow-y: scroll; }
-.app { max-width: 1200px; padding: 0.5rem; }
+
+body { overflow-y: scroll; }
+
+.navbar-title {
+  font-family: "Cabin Sketch";
+  font-size: 1.7em;
+  text-decoration: none;
+  color: white;
+  margin-left: 0.3em;
+  margin-right: 0.3em;
+  font-weight: 500;
+}
+.navbar-title:hover { color: white; }
+.nav-link { cursor: pointer; }
+
+.about-cat { width: 60%; }
+.welcome-cat { height: 120px; float: right; }
+
 .navbar {
-  display: flex; align-items: center; gap: 1rem; padding: 0.5rem; margin-bottom: 0.5rem;
-  background: var(--info) url("/cat-logo.png") no-repeat 98% 50% / auto 85%; border-radius: var(--radius);
+  background-image: url("/cat-logo.png");
+  background-repeat: no-repeat;
+  background-position: 98% 50%;
+  background-size: auto 85%;
 }
-.navbar-title { font-family: "Cabin Sketch", cursive; font-size: 1.7em; color: #fff; text-decoration: none; }
-.nav-pills { display: flex; gap: 0.25rem; list-style: none; margin: 0; padding: 0; }
-.nav-pills a { color: #fff; padding: 0.4rem 0.8rem; border-radius: 0.25rem; text-decoration: none; cursor: pointer; }
-.nav-pills a.active { background: #0b6f7f; }
-.nav-pills a.disabled { opacity: 0.55; cursor: default; }
-.practice { display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem; }
-@media (max-width: 700px) { .practice { grid-template-columns: 1fr; } }
-.card { border: 2px solid var(--info); border-radius: var(--radius); padding: 0.5rem 0.75rem; margin-bottom: 0.5rem; background: #fff; }
-.card p { margin: 0.4rem 0; }
-.card-header { font-size: 1.2rem; font-weight: 600; margin-bottom: 0.3rem; }
-.card.board-bg { background: var(--board-color); padding: 0; border-color: #0d6efd; }
-.card.warning { border-color: var(--warning); }
-.card.banner.warning { background: var(--warning); font-weight: 600; font-size: 1.2rem; }
-.card.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
-.card.success { background: var(--success); border-color: var(--success); color: #fff; }
-.card.info { background: var(--info); color: #fff; }
-.card.danger a, .card.success a, .card.info a { color: #fff; }
+
+.nav-menu { display: none; height: 40px; cursor: pointer; }
+
+@media screen and (max-width: 700px) {
+  .nav-pills { display: none; }
+  .nav-menu { display: inline-block; }
+  .nav-pills.responsive {
+    position: absolute;
+    top: 1em;
+    left: 170px;
+    display: block;
+    background-color: rgba(var(--bs-info-rgb), var(--bs-bg-opacity)) !important;
+    border: 3px black solid;
+    padding: 0.5em;
+    z-index: 999;
+  }
+}
+
+/* Keeps the board (and the buttons under it) inside the window height. */
+.container-fluid { max-width: calc(140vh - 8em); margin: 0; }
+.container-fluid.outer { max-width: 1200px; margin: 0; padding: 0; }
+
+.board-bg { background-color: var(--board-color); }
+
+/* Joseki thumbnails on the Edit page */
+.menu-card {
+  width: calc(2.1 * var(--small-board));
+  height: calc(1.1 * var(--small-board));
+  overflow: hidden;
+  background-color: var(--bg-light);
+  position: relative;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.menu-card.bg-info { cursor: default; }
+.menu-board {
+  width: var(--small-board);
+  height: var(--small-board);
+  flex: 0 0 var(--small-board);
+  padding: 0;
+  background-color: var(--board-color);
+  margin-left: 0.4rem;
+}
+
+textarea { width: 100%; height: 6em; padding: 0.5em; }
+
+table { width: 100%; }
+td { font-family: "Nanum Gothic Coding"; text-align: right; }
+
+.card.bg-danger a, .card.bg-success a, .card.bg-info a { color: white; }
+
+.cursor--pointer { cursor: pointer; }
+
+/* Dark overlay over disabled joseki and groups */
+.disabled-overlay {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.6);
+  z-index: 400;
+}
+.joseki-group > .disabled-overlay { border-radius: var(--border-radius); }
+.joseki-group__name--disabled { color: white; position: relative; z-index: 600; }
+.joseki-group__actions { position: absolute; right: 0.25rem; top: 0.125rem; z-index: 500; }
+.joseki-group__btn { line-height: inherit; }
+
+/* Board */
 .board { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; cursor: pointer; user-select: none; }
+.board.static { cursor: default; }
 .board-label { font-family: "Cabin Sketch", cursive; }
 .board-message { font-family: "Cabin Sketch", cursive; font-weight: 700; pointer-events: none; }
 .board-message.neutral { fill: rgba(0, 0, 0, 0.9); }
 .board-message.good { fill: rgba(40, 167, 69, 0.9); }
 .board-message.bad { fill: rgba(220, 53, 69, 0.9); }
-.center { text-align: center; }
-.btn { margin-top: 0.5rem; padding: 0.4rem 0.9rem; border: 1px solid #0d6efd; border-radius: 0.25rem; background: var(--info); color: #fff; font-size: 1rem; cursor: pointer; }
-.btn.success { background: var(--success); }
-table.score th { text-align: left; padding-right: 1rem; font-weight: 600; }
-.modal-backdrop { position: fixed; inset: 0; background: #0008; display: grid; place-items: center; z-index: 10; }
-.modal { background: #fff; padding: 1rem 1.5rem; border-radius: 0.5rem; max-width: 420px; }
-.welcome-cat { height: 120px; float: right; }
-.two-col { display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem; }
-@media (max-width: 700px) { .two-col { grid-template-columns: 1fr; } }
-.board.static { cursor: default; }
-.edit-controls { display: flex; justify-content: space-around; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 0; }
-.card label { display: block; margin: 0.4rem 0; }
-.card textarea { width: 100%; min-height: 4rem; font: inherit; }
-.card select { font: inherit; }
-.card.danger-outline { border-color: var(--danger); }
-.btn.secondary { background: #6c757d; }
-.btn.warning { background: var(--warning); color: #000; }
-.btn:disabled { opacity: 0.5; cursor: default; }
-.group { padding: 0.5rem; }
-.group.disabled { opacity: 0.55; }
-.group-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; cursor: pointer; }
-.joseki-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.5rem; margin-top: 0.5rem; }
-.joseki-card { display: flex; gap: 0.5rem; align-items: flex-start; text-align: left; padding: 0.3rem; border: 2px solid #0d6efd; border-radius: var(--radius); background: #fff; font: inherit; cursor: pointer; }
-.joseki-card.selected { background: var(--info); color: #fff; }
-.joseki-card.disabled { opacity: 0.45; }
-.joseki-card .thumb { flex: 0 0 110px; width: 110px; border-radius: 4px; }
-.joseki-comment { white-space: pre-wrap; font-size: 0.9rem; }
-.board-bg { background: var(--board-color); }
-.help { max-width: 760px; line-height: 1.5; }
-.help img { max-width: 60%; display: block; margin: 0 auto; }
-.help-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; align-items: start; }
-.help-grid > .card { grid-column: span 2; margin: 0; }
-.help-grid > .card.wide { grid-column: span 4; }
-.help-grid > .card.half { grid-column: span 3; }
-@media (max-width: 700px) { .help-grid > .card, .help-grid > .card.wide, .help-grid > .card.half { grid-column: span 6; } }
-.card.success-outline { border-color: var(--success); }
-.about-cat { width: 60%; }

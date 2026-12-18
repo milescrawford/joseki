@@ -70,15 +70,15 @@ export function Board({ stones, markers = [], corner, view, hoverColor, isValid,
           <stop offset="100%" stopColor="#ccc" />
         </radialGradient>
       </defs>
-      <g stroke="#000" strokeWidth={0.04}>
+      <g stroke="#654525" strokeWidth={1}>
         {Array.from({ length: N }, (_, i) => (
           <g key={i}>
-            <line x1={0} y1={i} x2={N - 1} y2={i} />
-            <line x1={i} y1={0} x2={i} y2={N - 1} />
+            <line x1={0} y1={i} x2={N - 1} y2={i} vectorEffect="non-scaling-stroke" />
+            <line x1={i} y1={0} x2={i} y2={N - 1} vectorEffect="non-scaling-stroke" />
           </g>
         ))}
       </g>
-      {STAR.flatMap((x) => STAR.map((y) => <circle key={`s${x},${y}`} cx={x} cy={y} r={0.12} />))}
+      {STAR.flatMap((x) => STAR.map((y) => <circle key={`s${x},${y}`} cx={x} cy={y} r={0.1} fill="#531" />))}
       {stones.map((s) => (
         <circle
           key={`${s.x},${s.y}`}
@@ -116,7 +116,10 @@ export function Board({ stones, markers = [], corner, view, hoverColor, isValid,
             );
         }
       })}
-      {showHover && <circle cx={hover!.x} cy={hover!.y} r={0.45} fill="none" stroke={hoverColor === "B" ? "#000" : "#fff"} strokeWidth={0.06} />}
+      {showHover && (
+        <circle cx={hover!.x} cy={hover!.y} r={0.47} fill={hoverColor === "B" ? "url(#black-stone)" : "url(#white-stone)"}
+          stroke={hoverColor === "B" ? "#000" : "#888"} strokeWidth={0.03} opacity={0.5} pointerEvents="none" />
+      )}
       {message && (
         <text
           x={corner ? 13.7 : 9}

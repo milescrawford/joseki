@@ -45,7 +45,7 @@ export function EditPage({ config }: { config: AppConfig }) {
   const autoAllowed = data ? canAddAutoStone(moves, data.settings) : false;
   const useSetup = setupStones && autoAllowed;
 
-  if (error) return <p className="card danger">Could not load joseki: {error}</p>;
+  if (error) return <p className="card border-danger p-2">Could not load joseki: {error}</p>;
   if (!data || !draft) return <p>Loading...</p>;
 
   const commit = async (next: JosekiData, nextDraft?: Draft) => {
@@ -77,64 +77,79 @@ export function EditPage({ config }: { config: AppConfig }) {
 
   return (
     <>
-      <div className="two-col">
-        <div>
+      <div className="row g-2">
+        <div className="col-sm-8">
           <div className="card board-bg">
             <Board stones={game.stones()} markers={markers} hoverColor={game.turn} isValid={(x, y) => game.isValid(x, y)} onPlay={addStone} />
           </div>
-          <div className="edit-controls">
-            <label title={autoAllowed ? "" : "Setup stones can only start a joseki!"}>
-              Stone Type:{" "}
-              <select value={useSetup ? "automatic" : "normal"} disabled={!autoAllowed} onChange={(e) => setSetupStones(e.target.value === "automatic")}>
-                <option value="normal">Normal</option>
-                <option value="automatic">Setup</option>
-              </select>
-            </label>
-            <button className="btn" onClick={addPass}>{useSetup ? "Automatic Pass" : "Pass / Tenuki"}</button>
-            <button className="btn secondary" onClick={() => setMoves(moves.slice(0, -1))}>Delete Last Move</button>
+          <div className="text-center">
+            <div className="row">
+              <div className="col mt-2 p-2" title={autoAllowed ? "" : "Setup stones can only start a joseki!"}>
+                <label>
+                  Stone Type:{" "}
+                  <select value={useSetup ? "automatic" : "normal"} disabled={!autoAllowed} onChange={(e) => setSetupStones(e.target.value === "automatic")}>
+                    <option value="normal">Normal</option>
+                    <option value="automatic">Setup</option>
+                  </select>
+                </label>
+              </div>
+              <div className="col mt-2">
+                <button className="btn btn-info border-primary" onClick={addPass}>{useSetup ? "Automatic Pass" : "Pass / Tenuki"}</button>
+              </div>
+              <div className="col mt-2">
+                <button className="btn btn-secondary border-primary" onClick={() => setMoves(moves.slice(0, -1))}>Delete Last Move</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div>
+        <div className="col-sm-4">
           {!signedIn() && (
-            <div className="card danger-outline">
-              <div className="card-header">Warning!</div>
-              <p>Joseki will only be stored locally and may be lost unless you log in.</p>
+            <div className="card border-danger mb-3">
+              <div className="card-header h5">Warning!</div>
+              <div className="card-body">Joseki will only be stored locally and may be lost unless you log in.</div>
             </div>
           )}
-          <div className="card">
-            <div className="card-header">Current Joseki</div>
-            <label>Description:<br />
-              <textarea value={draft.joseki.comment} onChange={(e) => setDraft({ ...draft, joseki: { ...draft.joseki, comment: e.target.value } })} />
-            </label>
-            <label>Joseki Group:<br />
-              <select value={draft.groupId} onChange={(e) => setDraft({ ...draft, groupId: Number(e.target.value) })}>
+          <div className="card border-info mb-2">
+            <div className="card-header h5">Current Joseki</div>
+            <div className="card-body">
+              <label htmlFor="comment">Description:</label>
+              <textarea id="comment" value={draft.joseki.comment} onChange={(e) => setDraft({ ...draft, joseki: { ...draft.joseki, comment: e.target.value } })} />
+              <label htmlFor="group">Joseki Group:</label>
+              <br />
+              <select id="group" value={draft.groupId} onChange={(e) => setDraft({ ...draft, groupId: Number(e.target.value) })}>
                 {data.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
               </select>
-            </label>
-            <p><button className="btn success" onClick={() => commit(saveJoseki(data, draft.joseki, draft.groupId))}>Save Joseki</button></p>
+              <br />
+              <br />
+              <button className="btn btn-success border-primary" onClick={() => commit(saveJoseki(data, draft.joseki, draft.groupId))}>Save Joseki</button>
+            </div>
           </div>
-          <div className="card">
-            <div className="card-header">Add/Remove Joseki</div>
-            <button className="btn success" onClick={() => setDraft(fresh(data))}>Create New Joseki</button>{" "}
-            <button className="btn warning" disabled={!existing}
-              onClick={() => guard(deleteJosekiBlocker(data, draft.joseki.id), () => {
-                if (confirm("Are you sure you want to delete this joseki?")) void commit(deleteJoseki(data, draft.joseki.id));
-              })}>Delete This Joseki</button>{" "}
-            <button className="btn secondary" disabled={!existing}
-              onClick={() => guard(toggleJosekiBlocker(data, draft.joseki.id), () => void commit(toggleJoseki(data, draft.joseki.id)))}>Toggle This Joseki</button>
+          <div className="card border-info mb-2">
+            <div className="card-header h5">Add/Remove Joseki</div>
+            <div className="card-body">
+              <button className="btn btn-success border-primary mt-2" onClick={() => setDraft(fresh(data))}>Create New Joseki</button>{" "}
+              <button className="btn btn-warning border-primary mt-2" disabled={!existing}
+                onClick={() => guard(deleteJosekiBlocker(data, draft.joseki.id), () => {
+                  if (confirm("Are you sure you want to delete this joseki?")) void commit(deleteJoseki(data, draft.joseki.id));
+                })}>Delete This Joseki</button>{" "}
+              <button className="btn btn-secondary border-primary mt-2" disabled={!existing}
+                onClick={() => guard(toggleJosekiBlocker(data, draft.joseki.id), () => void commit(toggleJoseki(data, draft.joseki.id)))}>Toggle This Joseki</button>
+            </div>
           </div>
-          <div className="card">
-            <div className="card-header">Add Joseki Group</div>
-            <button className="btn success" onClick={() => {
-              const name = prompt("Please enter a name for the new group");
-              if (name === null) return;
-              try {
-                void commit(addGroup(data, name), draft);
-              } catch (e) {
-                alert((e as Error).message);
-              }
-            }}>Create New Group</button>
+          <div className="card border-info mb-2">
+            <div className="card-header h5">Add Joseki Group</div>
+            <div className="card-body">
+              <button className="btn btn-success border-primary mt-2" onClick={() => {
+                const name = prompt("Please enter a name for the new group");
+                if (name === null) return;
+                try {
+                  void commit(addGroup(data, name), draft);
+                } catch (e) {
+                  alert((e as Error).message);
+                }
+              }}>Create New Group</button>
+            </div>
           </div>
         </div>
       </div>

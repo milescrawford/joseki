@@ -124,7 +124,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
   };
 
   const game = practice.current?.game;
-  if (loadError) return <p className="card danger">Could not load joseki: {loadError}</p>;
+  if (loadError) return <p className="card border-danger p-2">Could not load joseki: {loadError}</p>;
   const editLink = (moves: Move[]) => `/edit/?moves=${encodeURIComponent(JSON.stringify(moves))}`;
   const message =
     outcome?.kind === "success" ? { text: "Correct!", tone: "good" as const }
@@ -134,9 +134,16 @@ export function PracticePage({ config }: { config: AppConfig }) {
     : !data ? { text: "Loading...", tone: "neutral" as const }
     : undefined;
 
+  const card = (tone: string, header: string, body: React.ReactNode) => (
+    <div className={`card bg-${tone} text-white mb-2`}>
+      <div className="card-header h5">{header}</div>
+      <div className="card-body">{body}</div>
+    </div>
+  );
+
   return (
-    <div className="practice">
-      <div className="board-col">
+    <div className="row g-2">
+      <div className="col-sm-8 mb-2">
         <div ref={boxRef} className="card board-bg">
           <Board
             stones={game?.stones() ?? []}
@@ -148,70 +155,75 @@ export function PracticePage({ config }: { config: AppConfig }) {
             message={message}
           />
         </div>
-        <div className="center">
-          <button className="btn" onClick={() => act((p) => p.playerPass())}>Pass / Tenuki</button>
+        <div className="text-center">
+          <button className="btn btn-info border-primary mt-2" onClick={() => act((p) => p.playerPass())}>Pass / Tenuki</button>
         </div>
       </div>
 
-      <div className="side-col">
-        <div className="card">
-          <div className="card-header">Score</div>
-          <table className="score">
-            <tbody>
-              <tr><th>Score:</th><td>{score.score}</td></tr>
-              <tr><th>Combo:</th><td>{score.combo}</td></tr>
-              <tr><th>Variations:</th><td>{Object.keys(score.unique).length}</td></tr>
-              <tr><th>Successful:</th><td>{successRatio(score)} %</td></tr>
-              <tr><th>High Score:</th><td>{high}</td></tr>
-              <tr><th>Daily Streak:</th><td>{score.streak}</td></tr>
-            </tbody>
-          </table>
+      <div className="col-sm-4">
+        <div className="card border-info mb-2">
+          <div className="card-header h5">Score</div>
+          <div className="card-body">
+            <table>
+              <tbody>
+                <tr><th>Score:</th><td>{score.score}</td></tr>
+                <tr><th>Combo:</th><td>{score.combo}</td></tr>
+                <tr><th>Variations:</th><td>{Object.keys(score.unique).length}</td></tr>
+                <tr><th>Successful:</th><td>{successRatio(score)} %</td></tr>
+                <tr><th>High Score:</th><td>{high}</td></tr>
+                <tr><th>Daily Streak:</th><td>{score.streak}</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
         {!signedIn() && (
-          <div className="card warning">
-            <div className="card-header">All Time</div>
-            <p>Log in to save high score and daily streak.</p>
+          <div className="card border-warning mb-2">
+            <div className="card-header h5">All Time</div>
+            <div className="card-body">Log in to save high score and daily streak.</div>
           </div>
         )}
-        {whitePassed && !outcome && <div className="card banner warning">White Passed!</div>}
-        {outcome?.kind === "fail" && (
-          <div className="card danger">
-            <div className="card-header">Not a correct move.</div>
-            <p>Incorrect! Check the board for correct continuations.</p>
-            {outcome.passWasCorrect && <p>Passing was also a correct option.</p>}
-            <p><a href={editLink(outcome.moves)}>Add this variation as a new joseki</a></p>
-            <p>Click the board to continue.</p>
-          </div>
-        )}
-        {outcome?.kind === "success" && (
-          <div className="card success">
-            <div className="card-header">Hooray!</div>
-            <p>Your comment: "{outcome.comment}"</p>
-            <p>Click the board to continue.</p>
-          </div>
-        )}
-        {outcome?.kind === "false_start" && (
-          <div className="card info">
-            <div className="card-header">No Joseki Start Here!</div>
-            <p>No joseki currently start from this point. Check the board for correct continuations.</p>
-            <p><a href={editLink(outcome.moves)}>Add this variation as a new joseki</a></p>
-            <p>Click the board to continue.</p>
-          </div>
-        )}
+        {whitePassed && !outcome && <div className="card bg-warning h5 p-2 mb-2">White Passed!</div>}
+        {outcome?.kind === "fail" && card("danger", "Not a correct move.", <>
+          <p className="card-text">Incorrect! Check the board for correct continuations.</p>
+          {outcome.passWasCorrect && <p className="card-text">Passing was also a correct option.</p>}
+          <p><a href={editLink(outcome.moves)}>Add this variation as a new joseki</a></p>
+          <p className="card-text">Click the board to continue.</p>
+        </>)}
+        {outcome?.kind === "success" && card("success", "Hooray!", <>
+          <p className="card-text">Your comment: "{outcome.comment}"</p>
+          <p className="card-text">Click the board to continue.</p>
+        </>)}
+        {outcome?.kind === "false_start" && card("info", "No Joseki Start Here!", <>
+          <p className="card-text">No joseki currently start from this point. Check the board for correct continuations.</p>
+          <p><a href={editLink(outcome.moves)}>Add this variation as a new joseki</a></p>
+          <p className="card-text">Click the board to continue.</p>
+        </>)}
       </div>
 
-      {showWelcome && (
-        <div className="modal-backdrop" onClick={() => { markWelcomeSeen(); setShowWelcome(false); }}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Welcome to Joseki Cat</h3>
-            <img className="welcome-cat" src="/cat.png" alt="" />
-            <p>Joseki Cat helps you memorize joseki.</p>
-            <p>Click 'Edit' to enter the joseki you want to learn.</p>
-            <p>Practice a little every day to keep your streak going!</p>
-            <button className="btn success" onClick={() => { markWelcomeSeen(); setShowWelcome(false); }}>Let's Go!</button>
-          </div>
-        </div>
-      )}
+      {showWelcome && (() => {
+        const close = () => { markWelcomeSeen(); setShowWelcome(false); };
+        return (
+          <>
+            <div className="modal-backdrop fade show" />
+            <div className="modal fade show d-block" tabIndex={-1} role="dialog" onClick={close}>
+              <div className="modal-dialog modal-dialog-centered" role="document" onClick={(e) => e.stopPropagation()}>
+                <div className="modal-content">
+                  <div className="modal-header"><h5 className="modal-title">Welcome to Joseki Cat</h5></div>
+                  <div className="modal-body">
+                    <img className="welcome-cat" src="/cat.png" alt="" />
+                    <p>Joseki Cat helps you memorize joseki.</p>
+                    <p>Click 'Edit' to enter the joseki you want to learn.</p>
+                    <p>Practice a little every day to keep your streak going!</p>
+                  </div>
+                  <div className="modal-footer">
+                    <button type="button" className="btn border-primary btn-success" onClick={close}>Let's Go!</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        );
+      })()}
     </div>
   );
 }
