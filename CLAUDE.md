@@ -19,7 +19,7 @@ Never deploy without the owner's go-ahead. `pnpm --filter @joseki/web build`, th
 
 ## Commands
 - `pnpm install`
-- `pnpm dev` — run the web app at http://localhost:5173
+- `pnpm dev` — run the web app at http://localhost:5173 with instant reload. It uses staging's sign-in and API (staging's Cognito client allows the localhost callback), so you can sign in and see real staging data; `JOSEKI_BACKEND=none pnpm dev` for browser storage only. Use this to iterate on UI changes before pushing (a push deploys staging).
 - `pnpm --filter @joseki/web e2e` — browser tests (Playwright) against the built app; with `BASE_URL=<site>` they also check a deployed stack, and with `E2E_EMAIL`/`E2E_PASSWORD` (test account, never committed) the signed-in flows
 - `pnpm test` — all tests; `pnpm --filter @joseki/core test` for one package
 - `pnpm typecheck`
