@@ -9,8 +9,11 @@ import type { AppConfig } from "../config";
 import { loadJoseki, loadServerScores, saveServerScore, signedIn } from "../data";
 import { loadDayScore, loadHighScore, markWelcomeSeen, saveDayScore, saveHighScore, welcomeSeen } from "../storage";
 import { useElementWidth } from "./useElementWidth";
+import { useMediaQuery } from "./useMediaQuery";
 
 const SMALL_THRESHOLD = 600;
+/** Below the theme's `sm` breakpoint (700px) the sidebar stacks under the board. */
+const STACKED_QUERY = "(max-width: 699.98px)";
 const MOVE_DELAY_MS = 250;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -24,7 +27,9 @@ export function PracticePage({ config }: { config: AppConfig }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const enabledCount = useMemo(() => (data ? enabledJosekis(data).length : 0), [data]);
   const [boxRef, width] = useElementWidth<HTMLDivElement>();
-  const small = width < SMALL_THRESHOLD;
+  const stacked = useMediaQuery(STACKED_QUERY);
+  // Once the sidebar stacks, keep the corner view even though the board gets wider again.
+  const small = width < SMALL_THRESHOLD || stacked;
   const tree = useMemo(() => (data ? buildTree(data, { smallBoard: small }) : null), [data, small]);
 
   useEffect(() => {

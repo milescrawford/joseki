@@ -51,8 +51,10 @@ export function Board({ stones, markers = [], corner, view, hoverColor, isValid,
     <svg
       className={onPlay ? "board" : "board static"}
       viewBox={viewBox}
-      onMouseMove={(e) => setHover(toPoint(e))}
-      onMouseLeave={() => setHover(null)}
+      // Hover preview only for a real mouse: a tap would leave it behind.
+      onPointerMove={(e) => setHover(e.pointerType === "mouse" ? toPoint(e) : null)}
+      onPointerLeave={() => setHover(null)}
+      onPointerDown={(e) => e.pointerType !== "mouse" && setHover(null)}
       onClick={(e) => {
         const p = toPoint(e);
         if (p && onPlay) onPlay(p.x, p.y);
