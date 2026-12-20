@@ -8,6 +8,7 @@ import { Board, type Marker } from "../board/Board";
 import type { AppConfig } from "../config";
 import { loadJoseki, loadServerScores, saveServerScore, signedIn } from "../data";
 import { loadDayScore, loadHighScore, markWelcomeSeen, saveDayScore, saveHighScore, welcomeSeen } from "../storage";
+import { CountUp } from "./CountUp";
 import { useElementWidth } from "./useElementWidth";
 import { useMediaQuery } from "./useMediaQuery";
 
@@ -176,12 +177,12 @@ export function PracticePage({ config }: { config: AppConfig }) {
           <div className="card-body">
             <table>
               <tbody>
-                <tr><th>Score:</th><td>{score.score}</td></tr>
-                <tr><th>Combo:</th><td>{score.combo}</td></tr>
-                <tr><th>Variations:</th><td>{Object.keys(score.unique).length}</td></tr>
-                <tr><th>Successful:</th><td>{successRatio(score)} %</td></tr>
-                <tr><th>High Score:</th><td>{high}</td></tr>
-                <tr><th>Daily Streak:</th><td>{score.streak}</td></tr>
+                <tr><th>Score:</th><td><CountUp value={score.score} /></td></tr>
+                <tr><th>Combo:</th><td><CountUp value={score.combo} /></td></tr>
+                <tr><th>Variations:</th><td><CountUp value={Object.keys(score.unique).length} /></td></tr>
+                <tr><th>Successful:</th><td><CountUp value={successRatio(score)} /> %</td></tr>
+                <tr><th>High Score:</th><td><CountUp value={high} /></td></tr>
+                <tr><th>Daily Streak:</th><td><CountUp value={score.streak} /></td></tr>
               </tbody>
             </table>
           </div>

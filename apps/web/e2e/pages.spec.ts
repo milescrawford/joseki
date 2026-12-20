@@ -22,8 +22,9 @@ test.describe("practice", () => {
     await clickPoint(page, 5, 2);
     await expect(page.getByText("Hooray!")).toBeVisible();
     await expect(page.getByText('Your comment: "Test joseki"')).toBeVisible();
-    const score = await page.getByRole("row", { name: /^Score:/ }).getByRole("cell").innerText();
-    expect(Number(score)).toBeGreaterThan(0);
+    // The score counts up, so wait for it.
+    const score = page.getByRole("row", { name: /^Score:/ }).getByRole("cell");
+    await expect.poll(async () => Number(await score.innerText())).toBeGreaterThan(0);
   });
 
   test("flags a move that starts no joseki", async ({ page }) => {
