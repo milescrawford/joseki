@@ -56,7 +56,9 @@ test.describe("signed in", () => {
     await click(9, 9);
     await click(10, 10);
     await expect(page.getByText("Black to play.")).toBeVisible();
-    await page.locator("label", { hasText: "End point" }).click();
+    // A run that failed part-way may have left this line behind, already an end point.
+    if (!(await page.getByLabel("End point").isChecked())) await page.locator("label", { hasText: "End point" }).click();
+    await expect(page.getByLabel("End point")).toBeChecked();
     await page.locator("#position-name").fill(name);
     const [r] = await Promise.all([saved(true), page.locator("#position-name").press("Enter")]);
     expect(r.status()).toBe(200);
