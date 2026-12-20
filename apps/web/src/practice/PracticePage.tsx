@@ -76,7 +76,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
       for (const e of events) {
         if (e.type === "position") {
           setShown(e.stones);
-          setMarkers([]);
+          // From a start point: mark the move that led to it.
+          setMarkers(e.last ? [{ kind: "last", x: e.last.x, y: e.last.y }] : []);
           redraw();
         } else if (e.type === "stone") {
           if (e.color === "W") await sleep(delay);

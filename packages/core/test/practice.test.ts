@@ -99,8 +99,24 @@ describe("Practice", () => {
       const { events, pr } = perfectRound(lib, seed, { starts: [lib.positions[start]!.id] });
       const pos = events[0]!;
       expect(pos.type).toBe("position");
-      if (pos.type === "position") expect(pos.stones).toHaveLength(2);
+      if (pos.type === "position") {
+        expect(pos.stones).toHaveLength(2);
+        // The last move into the start point (white's 13,2) is marked, in the round's orientation:
+        // it is one of the two stones, and the other one (black's 15,2) has the other color.
+        const marked = pos.stones.find((s) => s.x === pos.last?.x && s.y === pos.last?.y);
+        const other = pos.stones.find((s) => s !== marked);
+        expect(marked).toBeDefined();
+        expect(marked!.c).not.toBe(other!.c);
+      }
       expect(pr.positionId).toBe(lib.positions[at(lib, p(15, 2, 13, 2, 13, 3))]!.id);
+    }
+  });
+
+  it("marks no last move when starting from the empty board", () => {
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2, 13, 3) });
+    for (let seed = 1; seed <= 10; seed++) {
+      const pos = perfectRound(lib, seed).events[0]!;
+      expect(pos.type === "position" && pos.last).toBeUndefined();
     }
   });
 

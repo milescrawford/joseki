@@ -41,6 +41,22 @@ test.describe("practice", () => {
     await expect(page.getByLabel("Empty board")).toBeDisabled(); // the last one selected can't be unticked
   });
 
+  test("marks the last move of a start point's position", async ({ page }) => {
+    await setup(page);
+    await page.goto("/");
+    // Practice only from "Existing Josekis", the position after the test joseki's first move.
+    await page.locator("label", { hasText: "Empty board" }).click();
+    await page.reload();
+    await expect(page.getByLabel("Empty board")).not.toBeChecked();
+    const stones = page.locator("svg.board circle[r='0.47']");
+    const marker = page.locator("svg.board circle[r='0.22']");
+    await expect(stones.first()).toBeVisible();
+    await expect(marker).toHaveCount(1);
+    // The marker sits on a stone.
+    const [mx, my] = [await marker.getAttribute("cx"), await marker.getAttribute("cy")];
+    await expect(page.locator(`svg.board circle[r='0.47'][cx='${mx}'][cy='${my}']`)).toHaveCount(1);
+  });
+
   test("flags a move that starts no joseki", async ({ page }) => {
     await setup(page);
     await page.goto("/");

@@ -15,8 +15,8 @@ import type { Library } from "./schema.js";
  */
 
 export type PracticeEvent =
-  /** The start position, shown all at once. */
-  | { type: "position"; stones: ShownStone[] }
+  /** The start position, shown all at once; `last` is the move that led to it, if it is a stone still on the board. */
+  | { type: "position"; stones: ShownStone[]; last?: Point }
   | { type: "stone"; color: Color; x: number; y: number; captured: Point[] }
   | { type: "pass"; color: Color }
   /** The round succeeded at position `id` (an end point's id is the joseki's id for stats). */
@@ -196,13 +196,16 @@ export class Practice {
       this.live.clear();
       this.moveTo(start);
       this.game = this.lib.index.games[start]!.clone();
-      this.movesPlayed.push(...this.pathTo(start));
+      const path = this.pathTo(start);
+      this.movesPlayed.push(...path);
 
       // Half the time the player moves first; otherwise the app does, if it can leave the player a move.
       const appFirst = Math.floor(this.rng() * 2) === 1 && this.usable(start).some((e) => this.usable(e.to).length > 0);
       const playerColor = appFirst ? other(this.game.turn) : this.game.turn;
       this.swap = playerColor === "W";
-      this.events.push({ type: "position", stones: this.game.stones().map((s) => this.shown(s.x, s.y, s.c)) });
+      const lastMove = path.at(-1);
+      const last = lastMove?.kind === "play" && this.game.at(lastMove.x, lastMove.y) ? this.shownPoints([lastMove])[0] : undefined;
+      this.events.push({ type: "position", stones: this.game.stones().map((s) => this.shown(s.x, s.y, s.c)), ...(last && { last }) });
       if (appFirst) this.respond(true);
     });
   }
