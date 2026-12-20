@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: Commit to deploy to production (default: the one staging last deployed successfully)
+        description: "Commit to deploy to production (default: the one staging last deployed successfully)"
         required: false
 
 permissions:
