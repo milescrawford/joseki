@@ -70,8 +70,10 @@ test.describe("signed in", () => {
 
     // Delete the first of the two moves, which removes both positions.
     page.on("dialog", (d) => void d.accept());
-    await page.locator("section[aria-label='Starting Points'] button", { hasText: "Empty board" }).click();
+    const toEmpty = page.getByRole("button", { name: "Back to Empty" });
+    if (await toEmpty.isEnabled()) await toEmpty.click();
     await click(9, 9);
+    await expect(page.getByRole("button", { name: "Delete Move" })).toBeEnabled();
     const [deleted] = await Promise.all([saved(false), page.getByRole("button", { name: "Delete Move" }).click()]);
     expect(deleted.status()).toBe(200);
     await page.evaluate(() => localStorage.removeItem("josekis"));

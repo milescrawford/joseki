@@ -27,6 +27,7 @@ export async function setup(page: Page, opts: { welcomeSeen?: boolean; data?: un
 /** Click the intersection (x = column from left, y = row from top) on the first full board. */
 export async function clickPoint(page: Page, x: number, y: number) {
   const board = page.locator("svg.board").first();
+  await board.scrollIntoViewIfNeeded();
   // Wait for the board to stop moving (the page may still be scrolling back to it).
   let box = (await board.boundingBox())!;
   for (let i = 0; i < 40; i++) {
