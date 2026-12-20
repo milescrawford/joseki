@@ -36,41 +36,47 @@ test.describe("signed in", () => {
     await signIn(page);
     const r = await page.request.get("/api/joseki", { headers: { authorization: `Bearer ${await token(page)}` } });
     expect([200, 404]).toContain(r.status());
-    if (r.status() === 200) expect((await r.json()).version).toBe(3);
+    if (r.status() === 200) {
+      const body = await r.json();
+      expect(body.data.version).toBe(4);
+      expect(typeof body.rev).toBe("number");
+    }
   });
 
   test("saves a joseki to the account, then deletes it", async ({ page }) => {
     await signIn(page);
     const name = `E2E check ${Date.now()}`;
+    const saved = () => page.waitForResponse((r) => r.url().endsWith("/api/joseki") && r.request().method() === "PUT");
+    const click = async (x: number, y: number) => {
+      const box = (await page.locator("svg.board").first().boundingBox())!;
+      await page.mouse.click(box.x + ((x + 0.8) / 19.6) * box.width, box.y + ((y + 0.8) / 19.6) * box.height);
+    };
     await page.goto("/edit/");
     await page.locator("svg.board").first().waitFor();
-    const box = (await page.locator("svg.board").first().boundingBox())!;
-    await page.mouse.click(box.x + ((15 + 0.8) / 19.6) * box.width, box.y + ((3 + 0.8) / 19.6) * box.height);
-    await page.locator("textarea").fill(name);
-    const [saved] = await Promise.all([
-      page.waitForResponse((r) => r.url().endsWith("/api/joseki") && r.request().method() === "PUT"),
-      page.getByRole("button", { name: "Save Joseki" }).click(),
-    ]);
-    expect(saved.status()).toBe(200);
-    await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible();
+    // Two moves in the middle of the board, a line no real joseki uses; then make it a named end point.
+    await click(9, 9);
+    await click(10, 10);
+    await expect(page.getByText("Black to play.")).toBeVisible();
+    await page.locator("label", { hasText: "End point" }).click();
+    await page.locator("#position-name").fill(name);
+    const [r] = await Promise.all([saved(), page.locator("#position-name").press("Enter")]);
+    expect(r.status()).toBe(200);
 
     // Prove it came from the server: drop the browser copy and reload.
     await page.evaluate(() => localStorage.removeItem("josekis"));
     await page.reload();
-    await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".jump-list button", { hasText: name })).toBeVisible({ timeout: 10_000 });
 
+    // Delete the first of the two moves, which removes both positions.
     page.on("dialog", (d) => void d.accept());
-    await page.getByRole("button", { name: new RegExp(name) }).click();
-    const [deleted] = await Promise.all([
-      page.waitForResponse((r) => r.url().endsWith("/api/joseki") && r.request().method() === "PUT"),
-      page.getByRole("button", { name: "Delete This Joseki" }).click(),
-    ]);
+    await page.locator(".jump-list button", { hasText: "Empty board" }).click();
+    await click(9, 9);
+    const [deleted] = await Promise.all([saved(), page.getByRole("button", { name: "Delete Move" }).click()]);
     expect(deleted.status()).toBe(200);
-    await expect(page.getByRole("button", { name: new RegExp(name) })).toHaveCount(0);
     await page.evaluate(() => localStorage.removeItem("josekis"));
     await page.reload();
-    await page.locator(".joseki-card").first().waitFor();
-    await expect(page.getByRole("button", { name: new RegExp(name) })).toHaveCount(0);
+    await page.locator(".jump-list button").first().waitFor();
+    await expect(page.locator(".jump-list button", { hasText: name })).toHaveCount(0);
   });
 
   test("records scores and streaks", async ({ page }) => {

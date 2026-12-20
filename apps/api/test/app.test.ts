@@ -41,24 +41,50 @@ describe("API", () => {
     expect((await call("GET", "/scores", { query: { date: "2026-12-17" } })).status).toBe(404);
   });
 
-  it("saves joseki in any past format and returns the current format", async () => {
+  it("saves joseki in any past format and returns the current format with its revision", async () => {
     const { call } = setup();
-    expect((await call("PUT", "/joseki", { body: v2 })).status).toBe(200);
+    const put = await call("PUT", "/joseki", { body: { data: v2, baseRev: 0 } });
+    expect(put).toEqual({ status: 200, body: { rev: 1 } });
     const r = await call("GET", "/joseki");
     expect(r.status).toBe(200);
-    expect(r.body.version).toBe(3);
-    expect(r.body.groups[0].josekis[0].moves).toEqual([{ kind: "play", x: 3, y: 3 }, { kind: "pass" }]);
+    expect(r.body.rev).toBe(1);
+    expect(r.body.data.version).toBe(4);
+    expect(r.body.data.positions.find((p: { end?: boolean }) => p.end).name).toBe("c");
+  });
+
+  it("only saves over the revision the page loaded, so another device's changes are never overwritten", async () => {
+    const { call } = setup();
+    await call("PUT", "/joseki", { body: { data: v2, baseRev: 0 } });
+    const phone = (await call("GET", "/joseki")).body;
+    const laptop = (await call("GET", "/joseki")).body;
+    expect((await call("PUT", "/joseki", { body: { data: phone.data, baseRev: phone.rev } })).body).toEqual({ rev: 2 });
+    const stale = await call("PUT", "/joseki", { body: { data: laptop.data, baseRev: laptop.rev } });
+    expect(stale).toEqual({ status: 409, body: { error: expect.any(String), rev: 2 } });
+    // A first upload can't replace a library that already exists.
+    expect((await call("PUT", "/joseki", { body: { data: v2, baseRev: 0 } })).status).toBe(409);
+  });
+
+  it("converts joseki saved before the graph on load, until the first save", async () => {
+    const { store, call } = setup();
+    await store.put("user-1", "JOSEKI", v2);
+    const r = await call("GET", "/joseki");
+    expect(r.body.rev).toBe(0);
+    expect(r.body.data.version).toBe(4);
+    expect((await call("PUT", "/joseki", { body: { data: r.body.data, baseRev: 0 } })).body).toEqual({ rev: 1 });
+    expect((await call("GET", "/joseki")).body.rev).toBe(1);
+    expect(await store.get("user-1", "JOSEKI")).toEqual(v2); // the old item is kept as it was
   });
 
   it("keeps users apart", async () => {
     const { call } = setup();
-    await call("PUT", "/joseki", { body: v2 });
+    await call("PUT", "/joseki", { body: { data: v2, baseRev: 0 } });
     expect((await call("GET", "/joseki", { sub: "user-2" })).status).toBe(404);
   });
 
   it("rejects bad joseki data", async () => {
     const { call } = setup();
-    expect((await call("PUT", "/joseki", { body: { version: 3, groups: "nope" } })).status).toBe(400);
+    expect((await call("PUT", "/joseki", { body: { data: { version: 3, groups: "nope" }, baseRev: 0 } })).status).toBe(400);
+    expect((await call("PUT", "/joseki", { body: v2 })).status).toBe(400); // no baseRev
     expect((await call("PUT", "/joseki", { body: "{not json" })).status).toBe(400);
     expect((await call("PUT", "/joseki", { body: "x".repeat(4_100_000) })).status).toBe(413);
   });
@@ -87,7 +113,7 @@ describe("API", () => {
 describe("API behind CloudFront", () => {
   it("accepts the /api prefix", async () => {
     const { call } = setup();
-    expect((await call("PUT", "/api/joseki", { body: v2 })).status).toBe(200);
+    expect((await call("PUT", "/api/joseki", { body: { data: v2, baseRev: 0 } })).status).toBe(200);
     expect((await call("GET", "/api/joseki")).status).toBe(200);
   });
 });
@@ -110,6 +136,6 @@ describe("storage encoding", () => {
     expect(JSON.stringify(data).length).toBeGreaterThan(400_000);
     expect(encodeData(data).byteLength).toBeLessThan(380_000);
     const { call } = setup();
-    expect((await call("PUT", "/joseki", { body: data })).status).toBe(200);
+    expect((await call("PUT", "/joseki", { body: { data, baseRev: 0 } })).status).toBe(200);
   });
 });

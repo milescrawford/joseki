@@ -25,14 +25,14 @@ describe("migrate", () => {
   it("dry run changes nothing", async () => {
     const t = new MemTarget();
     const r = await run(t, [{ email: "a@x", joseki: jFile(), scores: sFile() }], { write: false });
-    expect(r.outcomes[0]).toMatchObject({ status: "would_migrate", sub: "s1", joseki: "copy", scores: "copy", josekiCount: 1 });
+    expect(r.outcomes[0]).toMatchObject({ status: "would_migrate", sub: "s1", joseki: "copy", scores: "copy", endPoints: 1 });
     expect(t.items.size).toBe(0);
   });
 
   it("writes upgraded data keyed by Cognito id", async () => {
     const t = new MemTarget();
     await run(t, [{ email: "a@x", joseki: jFile(), scores: sFile() }]);
-    expect(t.items.get("s1/JOSEKI")!.value).toMatchObject({ version: 3 });
+    expect(t.items.get("s1/LIBRARY")!.value).toMatchObject({ version: 4 });
     expect(t.items.get("s1/SCORES")!.value).toEqual({ highScore: 50, days: [{ date: "2025-01-02", score: 10 }] });
   });
 
@@ -49,32 +49,32 @@ describe("migrate", () => {
     const newer = { content: [{ id: 1, comment: "edited", moves: ["3,3"] }], modified: T2 };
     const r = await run(t, [{ email: "a@x", joseki: newer }]);
     expect(r.outcomes[0]).toMatchObject({ status: "migrated", joseki: "refresh" });
-    expect(JSON.stringify(t.items.get("s1/JOSEKI")!.value)).toContain("edited");
+    expect(JSON.stringify(t.items.get("s1/LIBRARY")!.value)).toContain("edited");
   });
 
   it("keeps data saved on the new site", async () => {
     const t = new MemTarget();
     await run(t, [{ email: "a@x", joseki: jFile(T1) }]);
-    t.saveOnNewSite("s1", "JOSEKI", { mine: true }, T2);
+    t.saveOnNewSite("s1", "LIBRARY", { mine: true }, T2);
     const r = await run(t, [{ email: "a@x", joseki: jFile(T1) }]);
     expect(r.outcomes[0]).toMatchObject({ status: "unchanged", joseki: "kept_new" });
-    expect(t.items.get("s1/JOSEKI")!.value).toEqual({ mine: true });
+    expect(t.items.get("s1/LIBRARY")!.value).toEqual({ mine: true });
   });
 
   it("reports a conflict when both sides changed, and writes nothing", async () => {
     const t = new MemTarget();
-    t.saveOnNewSite("s1", "JOSEKI", { mine: true }, "2026-12-10T00:00:00.000Z");
+    t.saveOnNewSite("s1", "LIBRARY", { mine: true }, "2026-12-10T00:00:00.000Z");
     const r = await run(t, [{ email: "a@x", joseki: jFile(T2) }]);
     expect(r.outcomes[0]).toMatchObject({ status: "unchanged", joseki: "conflict" });
     expect(r.counts["joseki conflict"]).toBe(1);
-    expect(t.items.get("s1/JOSEKI")!.value).toEqual({ mine: true });
+    expect(t.items.get("s1/LIBRARY")!.value).toEqual({ mine: true });
   });
 
   it("can overwrite when asked", async () => {
     const t = new MemTarget();
-    t.saveOnNewSite("s1", "JOSEKI", { mine: true }, T2);
+    t.saveOnNewSite("s1", "LIBRARY", { mine: true }, T2);
     await run(t, [{ email: "a@x", joseki: jFile() }], { overwrite: true });
-    expect(t.items.get("s1/JOSEKI")!.value).toMatchObject({ version: 3 });
+    expect(t.items.get("s1/LIBRARY")!.value).toMatchObject({ version: 4 });
   });
 
   it("skips users it can't match or validate", async () => {

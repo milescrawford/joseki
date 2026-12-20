@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import overlapping from "./overlapping-group-v2.json";
-import { buildTree, Practice, starterData, upgradeJosekiData, type JosekiData } from "../src/index.js";
+import { Practice, preparePractice, starterData, startPoints, upgradeJosekiData, type Library } from "../src/index.js";
 
 /** Seeded random numbers so failures are reproducible. */
 function mulberry32(seed: number) {
@@ -12,16 +12,17 @@ function mulberry32(seed: number) {
   };
 }
 
-/** Play rounds where the player always picks a correct normal move; every round must succeed. */
-function playPerfectRounds(data: JosekiData, rounds: number, smallBoard = false) {
-  const tree = buildTree(data, { smallBoard });
+/** Play rounds from every start point where the player always picks a correct move; every round must succeed. */
+function playPerfectRounds(lib: Library, rounds: number, smallBoard = false) {
+  const prepared = preparePractice(lib);
+  const starts = startPoints(prepared).map((s) => s.id);
   for (let seed = 1; seed <= rounds; seed++) {
     const rng = mulberry32(seed);
-    const p = new Practice(tree, rng);
+    const p = new Practice(prepared, { starts, smallBoard, rng });
     p.start();
     let guard = 0;
     while (p.status === "playing" && guard++ < 100) {
-      const options = p.expectedMoves().filter((m) => !m.auto);
+      const options = p.expectedMoves();
       expect(options.length, `seed ${seed}: stuck with no player move`).toBeGreaterThan(0);
       const m = options[Math.floor(rng() * options.length)]!;
       if (m.kind === "pass") p.playerPass();

@@ -1,91 +1,191 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, Practice, play, pass, showEvent, type JosekiData, type Move } from "../src/index.js";
+import {
+  convertToLibrary, endPointCount, Practice, play, preparePractice, selectedStarts, starterData, startPoints, storeMove,
+  type PracticeEvent, type JosekiDataV3, type Library, type Move,
+} from "../src/index.js";
 
-const one = (moves: Move[]): JosekiData => ({
-  version: 3,
-  settings: { allowUnrestrictedAutoStones: false },
-  groups: [{ id: 1, name: "g", enabled: true, josekis: [{ id: 1, comment: "Enclose", enabled: true, moves }] }],
-});
+/** Seeded random numbers so failures are reproducible. */
+function mulberry32(seed: number) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
-/** rng returning a fixed sequence (then 0). */
-const seq = (...xs: number[]) => () => xs.shift() ?? 0;
+const p = (...xy: number[]): Move[] => xy.reduce<Move[]>((out, v, i) => (i % 2 ? [...out, play(xy[i - 1]!, v)] : out), []);
+
+/** A library from lines (already in top-right orientation), one group each so no group names are added. */
+function library(...lines: { name: string; moves: Move[]; enabled?: boolean }[]): Library {
+  const data: JosekiDataV3 = {
+    version: 3,
+    settings: { allowUnrestrictedAutoStones: false },
+    groups: [{ id: 1, name: "All", enabled: true, josekis: lines.map((l, i) => ({ id: i + 1, comment: l.name, enabled: l.enabled ?? true, moves: l.moves })) }],
+  };
+  const lib = convertToLibrary(data).library;
+  // Keep only the root as a start point, so tests choose their own.
+  lib.positions.forEach((x, i) => { if (i > 0 && x.start) { delete x.start; if (!x.end) delete x.name; } });
+  return lib;
+}
+
+/** The index of the position reached by `moves` from the root. */
+function at(lib: Library, moves: Move[]): number {
+  let cur = 0;
+  for (const m of moves) cur = lib.moves.find(([f, , s]) => f === cur && s === storeMove(m))![1];
+  return cur;
+}
+
+/** Play a round where the player always picks a correct move. */
+function perfectRound(lib: Library, seed: number, opts: { starts?: string[]; smallBoard?: boolean } = {}) {
+  const rng = mulberry32(seed);
+  const pr = new Practice(preparePractice(lib), { starts: opts.starts ?? ["0"], smallBoard: opts.smallBoard, rng });
+  const events: PracticeEvent[] = [...pr.start()];
+  let guard = 0;
+  while (pr.status === "playing" && guard++ < 200) {
+    const options = pr.expectedMoves();
+    expect(options.length, `seed ${seed}: stuck with no move`).toBeGreaterThan(0);
+    const m = options[Math.floor(rng() * options.length)]!;
+    events.push(...(m.kind === "pass" ? pr.playerPass() : pr.playerPlay(m.x, m.y)));
+  }
+  return { pr, events };
+}
 
 describe("Practice", () => {
-  it("succeeds when the player follows the joseki", () => {
-    const p = new Practice(buildTree(one([play(3, 3), play(2, 5), play(5, 2)])), seq(0));
-    p.start();
-    const ev = p.playerPlay(3, 3);
-    expect(ev.map((e) => e.type)).toEqual(["stone", "stone"]);
-    expect(ev[1]).toMatchObject({ color: "W", x: 2, y: 5 });
-    const end = p.playerPlay(5, 2);
-    expect(end.at(-1)).toEqual({ type: "success", comment: "Enclose", playerMoves: 2 });
-    expect(p.status).toBe("success");
+  it("the converted starter set can always be completed, on both board sizes", () => {
+    const lib = starterData();
+    const starts = startPoints(preparePractice(lib)).map((s) => s.id);
+    for (let seed = 1; seed <= 300; seed++) expect(perfectRound(lib, seed, { starts }).pr.status).toBe("success");
+    for (let seed = 1; seed <= 100; seed++) {
+      const { pr, events } = perfectRound(lib, seed, { starts, smallBoard: true });
+      expect(pr.status).toBe("success");
+      for (const e of events) {
+        if (e.type === "stone") expect(e.x >= 9 && e.y <= 9, `seed ${seed}`).toBe(true);
+        if (e.type === "position") for (const s of e.stones) expect(s.x >= 9 && s.y <= 9).toBe(true);
+      }
+    }
   });
 
-  it("calls a wrong first move a false start", () => {
-    const p = new Practice(buildTree(one([play(3, 3), play(2, 5)])), seq(0));
-    p.start();
-    const ev = p.playerPlay(9, 9);
-    expect(ev.at(-1)).toMatchObject({ type: "false_start" });
-    expect(p.status).toBe("false_start");
+  it("uses every symmetry", () => {
+    const lib = library({ name: "approach", moves: p(15, 2, 13, 2) });
+    const firsts = new Set<string>();
+    for (let seed = 1; seed <= 200; seed++) {
+      const { events } = perfectRound(lib, seed);
+      const first = events.find((e) => e.type === "stone")!;
+      if (first.type === "stone") firsts.add(`${first.x},${first.y}`);
+    }
+    expect(firsts.size).toBe(8); // a 3-4 point has 8 images
   });
 
-  it("fails on a wrong later move and lists the right ones", () => {
-    const p = new Practice(buildTree(one([play(3, 3), play(2, 5), play(5, 2)])), seq(0));
-    p.start();
-    p.playerPlay(3, 3);
-    const ev = p.playerPlay(9, 9);
-    expect(ev.at(-1)).toEqual({ type: "fail", move: play(9, 9), expected: [play(5, 2)] });
+  it("always shows the player as black, swapping colors when the player takes white", () => {
+    const lib = library({ name: "approach", moves: p(15, 2, 13, 2, 13, 3) });
+    let appFirst = 0;
+    for (let seed = 1; seed <= 100; seed++) {
+      const { events } = perfectRound(lib, seed);
+      const stones = events.filter((e) => e.type === "stone");
+      if (stones[0]!.type === "stone" && stones[0]!.color === "W") appFirst++;
+      // The player's moves alternate with the app's; whoever starts, colors alternate B/W from the player's view.
+      for (let i = 1; i < stones.length; i++) expect((stones[i] as { color: string }).color).not.toBe((stones[i - 1] as { color: string }).color);
+    }
+    expect(appFirst).toBeGreaterThan(20);
+    expect(appFirst).toBeLessThan(80);
   });
 
-  it("lets white start half the time", () => {
-    const p = new Practice(buildTree(one([play(3, 3), play(2, 5)])), seq(0.9, 0));
-    const ev = p.start();
-    expect(ev[0]).toEqual({ type: "pass", color: "B", auto: true });
-    expect(ev[1]).toMatchObject({ type: "stone", color: "W", x: 3, y: 3 });
+  it("shows a start point's position and starts there", () => {
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2, 13, 3) }, { name: "b", moves: p(15, 3, 13, 2) });
+    const start = at(lib, p(15, 2, 13, 2));
+    Object.assign(lib.positions[start]!, { start: true, name: "Approach" });
+    for (let seed = 1; seed <= 20; seed++) {
+      const { events, pr } = perfectRound(lib, seed, { starts: [lib.positions[start]!.id] });
+      const pos = events[0]!;
+      expect(pos.type).toBe("position");
+      if (pos.type === "position") expect(pos.stones).toHaveLength(2);
+      expect(pr.positionId).toBe(lib.positions[at(lib, p(15, 2, 13, 2, 13, 3))]!.id);
+    }
   });
 
-  it("handles passes (tenuki)", () => {
-    const p = new Practice(buildTree(one([play(3, 2), pass(), play(2, 4)])), seq(0));
-    p.start();
-    expect(p.playerPlay(3, 2).at(-1)).toMatchObject({ type: "pass", color: "W" });
-    expect(p.playerPlay(2, 4).at(-1)).toMatchObject({ type: "success" });
+  it("fails a move that isn't in the library, and calls a wrong first move a false start", () => {
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2, 13, 3) });
+    const run = (seed: number, wrongAt: number) => {
+      const pr = new Practice(preparePractice(lib), { starts: ["0"], rng: mulberry32(seed) });
+      pr.start();
+      for (let i = 0; i < wrongAt; i++) {
+        const m = pr.expectedMoves()[0]!;
+        if (m.kind === "play") pr.playerPlay(m.x, m.y);
+      }
+      const expected = pr.expectedMoves();
+      const free = [[9, 9], [0, 0], [18, 18]].find(([x, y]) => !expected.some((m) => m.kind === "play" && m.x === x && m.y === y))!;
+      return { pr, events: pr.playerPlay(free[0]!, free[1]!) };
+    };
+    for (let seed = 1; seed <= 10; seed++) {
+      const first = run(seed, 0);
+      expect(first.pr.status).toBe("false_start");
+      const fail = first.events.at(-1)!;
+      expect(fail.type).toBe("false_start");
+      if (fail.type === "false_start") expect(fail.expected.length).toBeGreaterThan(0);
+    }
+    const later = [...Array(20).keys()].map((s) => run(s + 1, 1)).find((r) => r.pr.status === "fail");
+    expect(later, "a second move can fail").toBeDefined();
   });
 
-  it("plays setup stones automatically", () => {
-    const p = new Practice(buildTree(one([play(15, 3, true), play(16, 5, true), play(13, 2), play(16, 3)])), seq(0));
-    const ev = p.start();
-    expect(ev.map((e) => (e.type === "stone" ? `${e.color}${e.auto ? "a" : ""}` : e.type))).toEqual(["Ba", "Wa"]);
-    expect(p.playerPlay(13, 2).at(-1)).toMatchObject({ type: "success", playerMoves: 2 });
+  it("counts every end point as a joseki in the library", () => {
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2, 13, 3) }, { name: "b", moves: p(15, 2, 13, 2, 16, 4) }, { name: "was off", enabled: false, moves: p(15, 3) });
+    expect(endPointCount(preparePractice(lib))).toBe(3);
   });
 
-  it("ignores illegal clicks", () => {
-    const p = new Practice(buildTree(one([play(3, 3), play(2, 5), play(5, 2)])), seq(0));
-    p.start();
-    p.playerPlay(3, 3);
-    expect(p.playerPlay(2, 5)).toEqual([]);
-    expect(p.status).toBe("playing");
-  });
-});
-
-describe("showEvent", () => {
-  it("adds the played stone and removes captured ones", () => {
-    const before = [{ x: 0, y: 1, c: "W" as const }, { x: 1, y: 0, c: "B" as const }];
-    const after = showEvent(before, { type: "stone", color: "B", x: 0, y: 2, captured: [{ x: 0, y: 1 }], auto: false });
-    expect(after).toEqual([{ x: 1, y: 0, c: "B" }, { x: 0, y: 2, c: "B" }]);
-    expect(before).toHaveLength(2);
+  it("at an end point with moves below, sometimes stops and sometimes goes on", () => {
+    const lib = library({ name: "short", moves: p(15, 2, 13, 2) }, { name: "long", moves: p(15, 2, 13, 2, 13, 3, 12, 3) });
+    const names = new Set<string>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const last = perfectRound(lib, seed).events.at(-1)!;
+      if (last.type === "success") names.add(last.name!);
+    }
+    expect(names).toEqual(new Set(["short", "long"]));
   });
 
-  it("leaves the board alone for other events", () => {
-    const before = [{ x: 3, y: 3, c: "B" as const }];
-    expect(showEvent(before, { type: "pass", color: "W", auto: false })).toBe(before);
+  it("counts a dead end that isn't an end point as a success", () => {
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2, 13, 3) });
+    const end = at(lib, p(15, 2, 13, 2, 13, 3));
+    delete lib.positions[end]!.end;
+    delete lib.positions[end]!.name;
+    const last = perfectRound(lib, 1).events.at(-1)!;
+    expect(last).toMatchObject({ type: "success", id: lib.positions[end]!.id });
+    expect((last as { name?: string }).name).toBeUndefined();
   });
 
-  it("replaying a round's events gives the game's final board", () => {
-    const p = new Practice(buildTree(one([play(3, 3), play(2, 5), play(5, 2)])), seq(0));
-    let shown = p.start().reduce(showEvent, [] as ReturnType<typeof p.game.stones>);
-    shown = p.playerPlay(3, 3).reduce(showEvent, shown);
-    expect(shown).toEqual(expect.arrayContaining(p.game.stones()));
-    expect(shown).toHaveLength(p.game.stones().length);
+  it("on a small board, skips lines that leave the corner", () => {
+    const lib = library({ name: "corner", moves: p(15, 2, 13, 2) }, { name: "wide", moves: p(15, 2, 5, 3) });
+    for (let seed = 1; seed <= 50; seed++) {
+      const last = perfectRound(lib, seed, { smallBoard: true }).events.at(-1)!;
+      expect(last.type === "success" && last.name).toBe("corner");
+    }
+  });
+
+  it("records the moves from the empty board, for opening the editor", () => {
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2, 13, 3) });
+    const start = at(lib, p(15, 2));
+    Object.assign(lib.positions[start]!, { start: true, name: "3-4" });
+    const { pr } = perfectRound(lib, 3, { starts: [lib.positions[start]!.id] });
+    expect(pr.movesPlayed).toEqual(p(15, 2, 13, 2, 13, 3));
+  });
+
+  it("keeps the saved choice of start points, falling back to all of them", () => {
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2, 13, 3) }, { name: "b", moves: p(15, 3, 13, 2, 12, 2) });
+    const s1 = at(lib, p(15, 2));
+    const s2 = at(lib, p(15, 3, 13, 2));
+    Object.assign(lib.positions[s1]!, { start: true, name: "3-4" });
+    Object.assign(lib.positions[s2]!, { start: true, name: "4-4 approach" });
+    const prepared = preparePractice(lib);
+    const [id1, id2] = [lib.positions[s1]!.id, lib.positions[s2]!.id];
+    expect(selectedStarts(prepared, null).sort()).toEqual(["0", id1, id2].sort());
+    expect(selectedStarts(prepared, [id1, "gone"])).toEqual([id1]);
+    expect(selectedStarts(prepared, ["gone"])).toHaveLength(3);
+  });
+
+  it("reports nothing to practice when no selected start point can be played", () => {
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2) });
+    const pr = new Practice(preparePractice(lib), { starts: ["no such id"] });
+    expect(pr.start()).toEqual([]);
+    expect(pr.status).toBe("fail");
   });
 });

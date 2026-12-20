@@ -1,50 +1,14 @@
-import { z } from "zod";
 import { Game } from "./go.js";
 import { isAuto, type Move } from "./moves.js";
-import type { JosekiData } from "./schema.js";
+import {
+  CURRENT_VERSION, LibrarySchema, type JosekiDataV3, type Library, type Position, type StoredMove,
+} from "./schema.js";
 import { canonicalOrientation, isWholeBoard } from "./symmetry.js";
 
 /*
- * Data format version 4: each user's joseki are one graph of board positions
- * joined by moves (spec: "Joseki graph: editing and storage spec").
- *
- * Stored as a list of positions and a list of moves `[from index, to index, move]`.
- * Position keys (the stones plus the side to move) are not stored; they are
- * recomputed on load by replaying moves from the root (`indexLibrary`).
+ * The joseki graph (format 4, defined in schema.ts): helpers to check a library,
+ * work out its positions' keys, and convert format 3 data into one.
  */
-
-export const LIBRARY_VERSION = 4 as const;
-
-/** A move as stored: "x,y" or "pass". Its color follows from the side to move. */
-export const StoredMoveSchema = z.string().regex(/^(pass|(1[0-8]|[0-9]),(1[0-8]|[0-9]))$/);
-
-export const PositionSchema = z.object({
-  /** Stable id, never reused. An end point's id is the joseki's id for stats. */
-  id: z.string().min(1),
-  /** Practice may begin here, with the moves above it already on the board. */
-  start: z.literal(true).optional(),
-  /** Reaching this position counts as a success. */
-  end: z.literal(true).optional(),
-  /** Turns off this position and everything only reachable through it. */
-  disabled: z.literal(true).optional(),
-  /** Required on start and end points, absent otherwise. */
-  name: z.string().min(1).optional(),
-  /** Optional notes on any position, shown in the editor. */
-  comment: z.string().optional(),
-});
-
-export const LibrarySchema = z.object({
-  version: z.literal(LIBRARY_VERSION),
-  /** The next id to hand out; ids are never reused. */
-  nextId: z.number().int().nonnegative(),
-  /** positions[0] is the root: the empty board, black to play. */
-  positions: z.array(PositionSchema).min(1),
-  moves: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative(), StoredMoveSchema])),
-});
-
-export type Position = z.infer<typeof PositionSchema>;
-export type Library = z.infer<typeof LibrarySchema>;
-export type StoredMove = z.infer<typeof StoredMoveSchema>;
 
 export const ROOT_NAME = "Empty board";
 
@@ -57,7 +21,7 @@ export function parseStoredMove(s: StoredMove): Move {
 }
 
 /** Play a move on a copy of `game`. Returns null if it is illegal. */
-function after(game: Game, m: Move): Game | null {
+export function after(game: Game, m: Move): Game | null {
   const g = game.clone();
   if (m.kind === "pass") {
     g.pass();
@@ -144,7 +108,7 @@ export function indexLibrary(input: Library): LibraryIndex {
 
 /** An empty library: just the root. */
 export function emptyLibrary(): Library {
-  return { version: LIBRARY_VERSION, nextId: 1, positions: [{ id: "0", start: true, name: ROOT_NAME }], moves: [] };
+  return { version: CURRENT_VERSION, nextId: 1, positions: [{ id: "0", start: true, name: ROOT_NAME }], moves: [] };
 }
 
 /** What the version 3 to 4 conversion did, for review before cutover. */
@@ -157,8 +121,8 @@ export type ConversionReport = {
   mergedDuplicates: number;
   /** Whole-board lines left in their original orientation. */
   wholeBoard: number;
-  /** Disabled joseki (or joseki in disabled groups) that are a prefix of an enabled one, so stay enabled. */
-  disabledPrefixes: string[];
+  /** Joseki that were turned off (or in a turned-off group): kept as ordinary lines, since format 4 has no "off". */
+  turnedOff: number;
   /** Groups whose name became a start point's name. */
   groupNamesKept: string[];
   /** Groups whose shared first position is an end point, so it stays an end point. */
@@ -177,7 +141,7 @@ export type ConversionReport = {
   truncated: { joseki: string; at: number; reason: "illegal" | "repeats" }[];
 };
 
-type Line = { group: JosekiData["groups"][number]; label: string; enabled: boolean; path: number[]; setupStart?: number };
+type Line = { group: JosekiDataV3["groups"][number]; label: string; enabled: boolean; path: number[]; setupStart?: number };
 
 /**
  * Convert version 3 data (groups of joseki, each a list of moves) into one graph.
@@ -187,17 +151,17 @@ type Line = { group: JosekiData["groups"][number]; label: string; enabled: boole
  * 2. Lines merge by position, so shared openings and transpositions become one node.
  * 3. The last position of each joseki is an end point named after its comment; joseki that end on
  *    the same position have their names joined.
- * 4. A disabled joseki (or one in a disabled group) disables the first position on its path that no
- *    enabled joseki uses; if there is none it stays enabled and is reported.
+ * 4. Joseki that were turned off (or in a turned-off group) are kept as ordinary lines, and counted.
+ *    Format 4 has no "off": what to practice is chosen by picking start points.
  * 5. A group's name goes on the deepest position all of its joseki share (a one-joseki group: its
  *    first position), as a start point. It is dropped, and reported, when the group's joseki share no
  *    first move, when another group lands on the same position, or when that position is an end point.
  * 6. Setup stones after the start of a line become normal moves, and are counted.
  */
-export function convertToLibrary(data: JosekiData): { library: Library; report: ConversionReport } {
+export function convertToLibrary(data: JosekiDataV3): { library: Library; report: ConversionReport } {
   const report: ConversionReport = {
     josekis: 0, positions: 0, endPoints: 0, startPoints: 0, mergedDuplicates: 0, wholeBoard: 0,
-    disabledPrefixes: [], groupNamesKept: [], groupNamesOnEndPoints: [], groupNamesDropped: [], groupNamesClashing: [],
+    turnedOff: 0, groupNamesKept: [], groupNamesOnEndPoints: [], groupNamesDropped: [], groupNamesClashing: [],
     midLineSetupStones: 0, setupStartsOnEndPoints: [], emptyJosekis: [], truncated: [],
   };
 
@@ -304,7 +268,7 @@ export function convertToLibrary(data: JosekiData): { library: Library; report: 
   // 5. Group names go on the deepest position all of a group's joseki share (a one-joseki group: its first
   //    position). Other groups may pass through it; two groups landing on the same position, or on a setup
   //    start point, drop their names.
-  const candidates = new Map<JosekiData["groups"][number], number>();
+  const candidates = new Map<JosekiDataV3["groups"][number], number>();
   for (const group of data.groups) {
     const own = lines.filter((l) => l.group === group);
     if (own.length === 0) continue;
@@ -337,16 +301,10 @@ export function convertToLibrary(data: JosekiData): { library: Library; report: 
     Object.assign(positions[i]!, { start: true, name: count === 1 ? base : `${base} (${count})` });
   }
 
-  // 4. Disabled joseki and groups.
-  const usedByEnabled = new Set(lines.filter((l) => l.enabled).flatMap((l) => l.path));
-  for (const ln of lines) {
-    if (ln.enabled) continue;
-    const first = ln.path.slice(1).find((i) => !usedByEnabled.has(i));
-    if (first === undefined) report.disabledPrefixes.push(ln.label);
-    else positions[first]!.disabled = true;
-  }
+  // 4. Joseki that were turned off are kept as ordinary lines: practice is narrowed by picking start points.
+  report.turnedOff = lines.filter((l) => !l.enabled).length;
 
-  const library: Library = { version: LIBRARY_VERSION, nextId: n, positions, moves };
+  const library: Library = { version: CURRENT_VERSION, nextId: n, positions, moves };
   report.positions = n;
   report.endPoints = positions.filter((p) => p.end).length;
   report.startPoints = positions.filter((p) => p.start).length;

@@ -3,6 +3,7 @@ import type { Color } from "@joseki/core";
 
 export type Marker =
   | { kind: "last"; x: number; y: number }
+  /** An outlined stone: a correct move, or a next move in the editor. */
   | { kind: "ghost"; x: number; y: number; color?: Color }
   | { kind: "cross"; x: number; y: number }
   | { kind: "label"; x: number; y: number; text: string };

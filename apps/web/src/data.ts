@@ -11,6 +11,10 @@ import { loadHighScore, loadLocalJoseki, saveHighScore, saveLocalJoseki } from "
  */
 
 export const signedIn = () => currentSession() !== null;
+export { ConflictError } from "./api";
+
+/** The revision of the server's copy this page last loaded or saved. */
+let serverRev = 0;
 
 export async function loadJoseki(config: AppConfig): Promise<JosekiData> {
   const local = loadLocalJoseki();
@@ -19,16 +23,40 @@ export async function loadJoseki(config: AppConfig): Promise<JosekiData> {
   const remote = await api.loadJoseki();
   if (remote === undefined) return local; // token expired and could not refresh
   if (remote === null) {
-    await api.saveJoseki(local);
+    serverRev = (await api.saveJoseki(local, 0)) ?? 0;
     return local;
   }
-  saveLocalJoseki(remote);
-  return remote;
+  serverRev = remote.rev;
+  saveLocalJoseki(remote.data);
+  return remote.data;
 }
 
-export async function saveJoseki(config: AppConfig, d: JosekiData): Promise<void> {
+let latest: JosekiData | null = null;
+let running: Promise<void> | null = null;
+
+/**
+ * Save locally at once and, when signed in, to the server. Server saves run one at a time; edits made
+ * while one is running are sent together afterwards (only the newest version). Rejects with
+ * ConflictError if the joseki were saved from another device since this page loaded them.
+ */
+export function saveJoseki(config: AppConfig, d: JosekiData): Promise<void> {
   saveLocalJoseki(d);
-  if (signedIn()) await new Api(config).saveJoseki(d);
+  if (!signedIn()) return Promise.resolve();
+  latest = d;
+  running ??= (async () => {
+    try {
+      const api = new Api(config);
+      while (latest) {
+        const next = latest;
+        latest = null;
+        serverRev = (await api.saveJoseki(next, serverRev)) ?? serverRev;
+      }
+    } finally {
+      latest = null;
+      running = null;
+    }
+  })();
+  return running;
 }
 
 /** High score and streak from the server, if signed in. */

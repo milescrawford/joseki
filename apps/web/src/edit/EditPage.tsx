@@ -1,171 +1,260 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  addGroup, canAddAutoStone, canAddPass, deleteGroup, deleteGroupBlocker, deleteJoseki, deleteJosekiBlocker,
-  moveNumbers, newJoseki, parseMovesParam, pass, play, replay, saveJoseki, toggleGroup, toggleGroupBlocker,
-  toggleJoseki, toggleJosekiBlocker, type Joseki, type JosekiData,
+  deleteImpact, deleteMove, EditError, indexLibrary, isDeadEnd, linePositions, namedPoints, parseStoredMove, pass, play, playMove,
+  setComment, setEnd, setName, setStart, type JosekiData, type Move,
 } from "@joseki/core";
 import { track } from "../analytics";
 import { Board, type Marker } from "../board/Board";
 import type { AppConfig } from "../config";
-import { loadJoseki, saveJoseki as persist, signedIn } from "../data";
-import { JosekiGroups } from "./JosekiGroups";
+import { ConflictError, loadJoseki, saveJoseki as persist, signedIn } from "../data";
 
-/** Editing state: the joseki being edited and the group it was opened from (null when new). */
-type Draft = { joseki: Joseki; fromGroup: number | null; groupId: number };
-
+/**
+ * The joseki editor: one board showing a position of the library graph. Playing a stone moves to
+ * that position, creating it if it is new (or linking to it if another move order already reaches
+ * it). Named start and end points are listed for jumping around. Every change is saved at once.
+ */
 export function EditPage({ config }: { config: AppConfig }) {
-  const [data, setData] = useState<JosekiData | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [setupStones, setSetupStones] = useState(false);
+  const [lib, setLib] = useState<JosekiData | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const fresh = (d: JosekiData): Draft => ({ joseki: newJoseki(d), fromGroup: null, groupId: d.groups[0]!.id });
+  /**
+   * The line shown on the board: position ids from the empty board to the current position (last).
+   * Back steps one move up it; jumping to a named point replaces it with a way to reach that point.
+   */
+  const [line, setLine] = useState<string[]>(["0"]);
+  const cur = line[line.length - 1]!;
+  const [problem, setProblem] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
 
   useEffect(() => {
     loadJoseki(config).then(
       (d) => {
-        setData(d);
-        const draft = fresh(d);
-        const raw = new URLSearchParams(window.location.search).get("moves");
-        if (raw) {
-          try {
-            draft.joseki.moves = parseMovesParam(raw);
-          } catch {
-            /* ignore a bad link */
+        // Links from practice: ?position=<id>&play=<x,y|pass> opens that position, with the move played.
+        const q = new URLSearchParams(window.location.search);
+        const at = q.get("position");
+        let lib = d;
+        let shown = ["0"];
+        if (at && d.positions.some((p) => p.id === at)) {
+          shown = linePositions(indexLibrary(d), at);
+          const raw = q.get("play");
+          if (raw) {
+            try {
+              const r = playMove(d, at, parseStoredMove(raw));
+              lib = r.library;
+              shown = [...shown, r.position];
+            } catch {
+              /* a move that no longer fits: just open the position */
+            }
           }
         }
-        setDraft(draft);
+        setLib(lib);
+        setLine(shown);
+        if (lib !== d) void save(lib);
       },
       (e: Error) => setError(e.message),
     );
-  }, [config]);
+  }, [config]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const moves = draft?.joseki.moves ?? [];
-  const { game } = useMemo(() => replay(moves), [moves]);
-  const autoAllowed = data ? canAddAutoStone(moves, data.settings) : false;
-  const useSetup = setupStones && autoAllowed;
+  const index = useMemo(() => (lib ? indexLibrary(lib) : null), [lib]);
 
   if (error) return <p className="card border-danger p-2">Could not load joseki: {error}</p>;
-  if (!data || !draft) return <p>Loading...</p>;
+  if (!lib || !index) return <p>Loading...</p>;
 
-  const commit = async (next: JosekiData, nextDraft?: Draft) => {
-    setData(next);
-    setDraft(nextDraft ?? fresh(next));
-    track({ name: "edit", value: next.groups.reduce((n, g) => n + g.josekis.length, 0) });
+  const i = Math.max(0, lib.positions.findIndex((p) => p.id === cur));
+  const pos = lib.positions[i]!;
+  const game = index.games[i]!;
+  const children = index.children[i]!;
+  const parents = index.parents[i]!;
+  /** The move that led here along the line shown. */
+  const prev = line.length > 1 ? line[line.length - 2]! : undefined;
+  const arrival = parents.find((p) => lib.positions[p.from]!.id === prev);
+
+  async function save(next: JosekiData) {
+    track({ name: "edit", value: next.positions.filter((p) => p.end).length });
     try {
       await persist(config, next);
     } catch (e) {
-      alert(`Saved in this browser, but not to your account: ${(e as Error).message}`);
+      if (e instanceof ConflictError) {
+        alert(`${e.message} Reloading to show the latest version.`);
+        window.location.reload();
+      } else alert(`Saved in this browser, but not to your account: ${(e as Error).message}`);
+    }
+  }
+
+  /** Apply an edit; show its reason if it is refused. */
+  const edit = (f: () => JosekiData) => {
+    try {
+      const next = f();
+      setProblem(null);
+      if (next !== lib) {
+        setLib(next);
+        void save(next);
+      }
+    } catch (e) {
+      if (e instanceof EditError) setProblem(e.message);
+      else throw e;
     }
   };
 
-  const setMoves = (m: typeof moves) => setDraft({ ...draft, joseki: { ...draft.joseki, moves: m } });
-  const addStone = (x: number, y: number) => {
-    if (!game.isValid(x, y)) return;
-    setMoves([...moves, play(x, y, useSetup)]);
+  const jump = (id: string) => {
+    setLine(linePositions(index, id));
+    setProblem(null);
   };
-  const addPass = () => {
-    if (canAddPass(moves, useSetup)) setMoves([...moves, pass(useSetup)]);
-  };
-  const guard = (blocker: string | null, f: () => void) => (blocker ? alert(blocker) : f());
 
-  const numbers = moveNumbers(moves);
-  const markers: Marker[] = moves.flatMap((m, i) =>
-    m.kind === "play" && numbers[i] !== null && game.at(m.x, m.y) ? [{ kind: "label" as const, x: m.x, y: m.y, text: String(numbers[i]) }] : [],
-  );
-  const existing = draft.fromGroup !== null;
+  const playHere = (move: Move) => {
+    try {
+      const r = playMove(lib, cur, move);
+      if (r.library !== lib) {
+        setLib(r.library);
+        void save(r.library);
+      }
+      setLine([...line, r.position]);
+      setProblem(null);
+    } catch (e) {
+      if (e instanceof EditError) setProblem(e.message);
+      else throw e;
+    }
+  };
+
+  const back = () => {
+    setProblem(null);
+    if (line.length > 1) setLine(line.slice(0, -1));
+  };
+
+  const deleteArrival = () => {
+    if (!arrival) return;
+    const fromId = lib.positions[arrival.from]!.id;
+    const impact = deleteImpact(lib, fromId, arrival.move);
+    const msg = impact.positions === 0
+      ? "Delete this move? The position is still reached another way, so nothing else is removed."
+      : `Delete this move? It removes ${impact.positions} position${impact.positions === 1 ? "" : "s"}` +
+        (impact.endPoints > 0 ? `, including ${impact.endPoints} end point${impact.endPoints === 1 ? "" : "s"}.` : ", none of them end points.");
+    if (!confirm(msg)) return;
+    edit(() => deleteMove(lib, fromId, arrival.move));
+    setLine(line.slice(0, -1));
+  };
+
+  const passChild = children.find((e) => e.move.kind === "pass");
+  const markers: Marker[] = [];
+  if (arrival?.move.kind === "play" && game.at(arrival.move.x, arrival.move.y)) {
+    markers.push({ kind: "last", x: arrival.move.x, y: arrival.move.y });
+  }
+  for (const e of children) {
+    if (e.move.kind === "play") markers.push({ kind: "ghost", x: e.move.x, y: e.move.y, color: game.turn });
+  }
+
+  const named = namedPoints(lib).filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()));
 
   return (
-    <>
-      <div className="row g-2">
-        <div className="col-sm-8">
-          <div className="card board-bg">
-            <Board stones={game.stones()} markers={markers} hoverColor={game.turn} isValid={(x, y) => game.isValid(x, y)} onPlay={addStone} />
-          </div>
-          <div className="text-center">
-            <div className="row">
-              <div className="col mt-2 p-2" title={autoAllowed ? "" : "Setup stones can only start a joseki!"}>
-                <label>
-                  Stone Type:{" "}
-                  <select value={useSetup ? "automatic" : "normal"} disabled={!autoAllowed} onChange={(e) => setSetupStones(e.target.value === "automatic")}>
-                    <option value="normal">Normal</option>
-                    <option value="automatic">Setup</option>
-                  </select>
-                </label>
-              </div>
-              <div className="col mt-2">
-                <button className="btn btn-info border-primary" onClick={addPass}>{useSetup ? "Automatic Pass" : "Pass / Tenuki"}</button>
-              </div>
-              <div className="col mt-2">
-                <button className="btn btn-secondary border-primary" onClick={() => setMoves(moves.slice(0, -1))}>Delete Last Move</button>
-              </div>
-            </div>
-          </div>
+    <div className="row g-2">
+      <div className="col-sm-8">
+        <div className="card board-bg">
+          <Board
+            stones={game.stones()}
+            markers={markers}
+            hoverColor={game.turn}
+            isValid={(x, y) => game.isValid(x, y)}
+            onPlay={(x, y) => playHere(play(x, y))}
+          />
         </div>
-
-        <div className="col-sm-4">
-          {!signedIn() && (
-            <div className="card border-danger mb-3">
-              <div className="card-header h5">Warning!</div>
-              <div className="card-body">Joseki will only be stored locally and may be lost unless you log in.</div>
+        <div className="text-center">
+          <div className="row justify-content-center g-2 mt-1">
+            <div className="col-auto">
+              <button className="btn text-nowrap btn-secondary border-primary" disabled={i === 0} onClick={back}>Back</button>
             </div>
-          )}
-          <div className="card border-info mb-2">
-            <div className="card-header h5">Current Joseki</div>
-            <div className="card-body">
-              <label htmlFor="comment">Description:</label>
-              <textarea id="comment" value={draft.joseki.comment} onChange={(e) => setDraft({ ...draft, joseki: { ...draft.joseki, comment: e.target.value } })} />
-              <label htmlFor="group">Joseki Group:</label>
-              <br />
-              <select id="group" value={draft.groupId} onChange={(e) => setDraft({ ...draft, groupId: Number(e.target.value) })}>
-                {data.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </select>
-              <br />
-              <br />
-              <button className="btn btn-success border-primary" onClick={() => commit(saveJoseki(data, draft.joseki, draft.groupId))}>Save Joseki</button>
+            <div className="col-auto">
+              <button className="btn text-nowrap btn-secondary border-primary" disabled={i === 0} onClick={() => jump("0")}>Reset to Empty Board</button>
             </div>
-          </div>
-          <div className="card border-info mb-2">
-            <div className="card-header h5">Add/Remove Joseki</div>
-            <div className="card-body">
-              <button className="btn btn-success border-primary mt-2" onClick={() => setDraft(fresh(data))}>Create New Joseki</button>{" "}
-              <button className="btn btn-warning border-primary mt-2" disabled={!existing}
-                onClick={() => guard(deleteJosekiBlocker(data, draft.joseki.id), () => {
-                  if (confirm("Are you sure you want to delete this joseki?")) void commit(deleteJoseki(data, draft.joseki.id));
-                })}>Delete This Joseki</button>{" "}
-              <button className="btn btn-secondary border-primary mt-2" disabled={!existing}
-                onClick={() => guard(toggleJosekiBlocker(data, draft.joseki.id), () => void commit(toggleJoseki(data, draft.joseki.id)))}>Toggle This Joseki</button>
+            <div className="col-auto">
+              <button className="btn text-nowrap btn-info border-primary" onClick={() => playHere(pass())}>
+                Pass / Tenuki{passChild ? " (in library)" : ""}
+              </button>
             </div>
-          </div>
-          <div className="card border-info mb-2">
-            <div className="card-header h5">Add Joseki Group</div>
-            <div className="card-body">
-              <button className="btn btn-success border-primary mt-2" onClick={() => {
-                const name = prompt("Please enter a name for the new group");
-                if (name === null) return;
-                try {
-                  void commit(addGroup(data, name), draft);
-                } catch (e) {
-                  alert((e as Error).message);
-                }
-              }}>Create New Group</button>
+            <div className="col-auto">
+              <button className="btn text-nowrap btn-warning border-primary" disabled={!arrival} onClick={deleteArrival}>Delete Move</button>
             </div>
           </div>
         </div>
       </div>
 
-      <JosekiGroups
-        data={data}
-        selectedId={existing ? draft.joseki.id : null}
-        onSelect={(j, groupId) => {
-          setDraft({ joseki: structuredClone(j), fromGroup: groupId, groupId });
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }}
-        onToggleGroup={(id) => guard(toggleGroupBlocker(data, id), () => void commit(toggleGroup(data, id), draft))}
-        onDeleteGroup={(id, name) => guard(deleteGroupBlocker(data, id), () => {
-          if (confirm(`Are you sure you want to delete group ${name} and all josekis in that group?`)) void commit(deleteGroup(data, id));
-        })}
-      />
-    </>
+      <div className="col-sm-4">
+        {!signedIn() && (
+          <div className="card border-danger mb-3">
+            <div className="card-header h5">Warning!</div>
+            <div className="card-body">Joseki will only be stored locally and may be lost unless you log in.</div>
+          </div>
+        )}
+        {problem && <div className="card border-danger mb-2 p-2">{problem}</div>}
+
+        <div className="card border-info mb-2">
+          <div className="card-header h5">This Position</div>
+          <div className="card-body">
+            <p className="card-text">
+              {i === 0 ? "The empty board." : `${game.turn === "B" ? "Black" : "White"} to play.`}
+              {parents.length > 1 && ` Reached by ${parents.length} different moves.`}
+              {children.length > 0 && ` ${children.length} next move${children.length === 1 ? "" : "s"} marked on the board.`}
+            </p>
+            <Flag id="flag-start" label="Start point" checked={!!pos.start} disabled={i === 0 || !!pos.end}
+              onChange={(v) => edit(() => setStart(lib, cur, v))} />
+            <Flag id="flag-end" label="End point" checked={!!pos.end} disabled={i === 0 || !!pos.start}
+              onChange={(v) => edit(() => setEnd(lib, cur, v))} />
+            {pos.name !== undefined && (
+              <div className="mt-2">
+                <label htmlFor="position-name">Name:</label>
+                <TextField id="position-name" key={`name-${cur}`} value={pos.name} onCommit={(v) => edit(() => setName(lib, cur, v))} />
+              </div>
+            )}
+            <div className="mt-2">
+              <label htmlFor="position-comment">Notes:</label>
+              <TextField id="position-comment" key={`comment-${cur}`} multiline value={pos.comment ?? ""}
+                onCommit={(v) => edit(() => setComment(lib, cur, v))} />
+            </div>
+            {isDeadEnd(index, cur) && (
+              <p className="card-text text-danger mt-2">
+                No moves continue from here and it isn't an end point, so practice counts reaching it as a success. Mark it as an end point, or add moves.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="card border-info mb-2">
+          <div className="card-header h5">Jump To</div>
+          <div className="card-body">
+            <input className="form-control mb-2" type="search" placeholder="Filter by name" aria-label="Filter by name"
+              value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <div className="list-group jump-list">
+              {named.map((p) => (
+                <button key={p.id} type="button" className={`list-group-item list-group-item-action ${p.id === cur ? "active" : ""}`}
+                  onClick={() => jump(p.id)}>
+                  {p.name} <span className="badge bg-info">{p.start ? "Start" : "End"}</span>
+                </button>
+              ))}
+              {named.length === 0 && <p className="card-text">No names match.</p>}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Flag({ id, label, checked, disabled, onChange }: { id: string; label: string; checked: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="form-check">
+      <input className="form-check-input" type="checkbox" id={id} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <label className="form-check-label" htmlFor={id}>{label}</label>
+    </div>
+  );
+}
+
+/** A text field that saves when it loses focus (or on Enter, for one line), not on every keystroke. */
+function TextField({ id, value, multiline, onCommit }: { id: string; value: string; multiline?: boolean; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => draft !== value && onCommit(draft);
+  return multiline ? (
+    <textarea id={id} className="form-control" rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} />
+  ) : (
+    <input id={id} className="form-control" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()} />
   );
 }

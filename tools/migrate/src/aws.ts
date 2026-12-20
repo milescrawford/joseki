@@ -74,10 +74,13 @@ export class DynamoTarget implements Target {
     return r.Item ? { updatedAt: String(r.Item.updatedAt ?? ""), sourceModified: r.Item.sourceModified as string | undefined } : undefined;
   }
   async put(sub: string, kind: Kind, value: unknown, sourceModified: string) {
+    // Bump the revision (as the API's saves do), so a page holding an older copy is told to reload.
+    const r = await this.doc.send(new GetCommand({ TableName: this.table, Key: { pk: `USER#${sub}`, sk: kind }, ProjectionExpression: "rev" }));
+    const rev = (Number(r.Item?.rev) || 0) + 1;
     await this.doc.send(
       new PutCommand({
         TableName: this.table,
-        Item: { pk: `USER#${sub}`, sk: kind, data: gzipSync(JSON.stringify(value)), updatedAt: new Date().toISOString(), sourceModified },
+        Item: { pk: `USER#${sub}`, sk: kind, data: gzipSync(JSON.stringify(value)), rev, updatedAt: new Date().toISOString(), sourceModified },
       }),
     );
   }

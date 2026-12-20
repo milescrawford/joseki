@@ -46,7 +46,7 @@ test.describe("practice", () => {
     await page.goto("/");
     await clickPoint(page, 9, 9);
     await expect(page.getByText("No Joseki Start Here!")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Add this variation as a new joseki" })).toHaveAttribute("href", /\/edit\/\?moves=/);
+    await expect(page.getByRole("link", { name: "Add this variation as a new joseki" })).toHaveAttribute("href", /\/edit\/\?position=0&play=9%2C9/);
   });
 
   test("marks a wrong reply", async ({ page }) => {
@@ -61,25 +61,63 @@ test.describe("practice", () => {
 });
 
 test.describe("edit", () => {
-  test("lists saved joseki, and saves a new one that survives a reload", async ({ page }) => {
+  test("lists named points, and saves a new end point that survives a reload", async ({ page }) => {
     await setup(page);
     await page.goto("/edit/");
-    await expect(page.locator(".group-header", { hasText: "Existing Josekis" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Test joseki/ })).toBeVisible();
-    await clickPoint(page, 15, 3);
-    await clickPoint(page, 13, 2);
-    await expect(page.locator("svg.board text", { hasText: "2" }).first()).toBeVisible();
-    await page.locator("textarea").fill("E2E new joseki");
-    await page.getByRole("button", { name: "Save Joseki" }).click();
-    await expect(page.getByRole("button", { name: /E2E new joseki/ })).toBeVisible();
+    await expect(page.locator(".jump-list button", { hasText: "Test joseki" })).toBeVisible();
+    await clickPoint(page, 9, 9);
+    await clickPoint(page, 10, 10);
+    await expect(page.getByText("Black to play.")).toBeVisible();
+    await page.locator("label", { hasText: "End point" }).click();
+    await page.locator("#position-name").fill("E2E new joseki");
+    await page.locator("#position-name").press("Enter");
     await page.reload();
-    await expect(page.getByRole("button", { name: /E2E new joseki/ })).toBeVisible();
+    await page.locator(".jump-list button", { hasText: "E2E new joseki" }).click();
+    await expect(page.locator("svg.board circle[cx='10'][cy='10'][r='0.47']")).toHaveCount(1);
+    await expect(page.getByLabel("End point")).toBeChecked();
   });
 
-  test("opens moves from a practice link", async ({ page }) => {
+  test("shows the next moves in the library and follows them", async ({ page }) => {
     await setup(page);
-    await page.goto(`/edit/?moves=${encodeURIComponent(JSON.stringify(["3,3,false", "2,5,false"]))}`);
-    await expect(page.locator("svg.board").first().locator("text", { hasText: "2" })).toHaveCount(1);
+    await page.goto("/edit/");
+    // The test joseki is stored turned into the top-right corner: 15,3 13,2 16,5.
+    await expect(page.locator("svg.board circle[cx='15'][cy='3'][r='0.45']")).toHaveCount(1);
+    await clickPoint(page, 15, 3);
+    await expect(page.locator("svg.board circle[cx='13'][cy='2'][r='0.45']")).toHaveCount(1);
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page.locator("svg.board circle[r='0.47']")).toHaveCount(0);
+  });
+
+  test("Back steps one move up the line on the board, after jumping and after edits", async ({ page }) => {
+    await setup(page);
+    await page.goto("/edit/");
+    const stones = page.locator("svg.board circle[r='0.47']");
+    // The test joseki ends after 15,3 13,2 16,5.
+    await page.locator(".jump-list button", { hasText: "Test joseki" }).click();
+    await expect(stones).toHaveCount(3);
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(stones).toHaveCount(2);
+    await clickPoint(page, 9, 9); // a new move
+    await expect(stones).toHaveCount(3);
+    await page.locator("label", { hasText: "End point" }).click();
+    await expect(page.getByLabel("End point")).toBeChecked();
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(stones).toHaveCount(2);
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(stones).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Back" })).toBeDisabled();
+    await page.locator(".jump-list button", { hasText: "Test joseki" }).click();
+    await page.getByRole("button", { name: "Reset to Empty Board" }).click();
+    await expect(stones).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Reset to Empty Board" })).toBeDisabled();
+  });
+
+  test("opens a position from a practice link, with the move played", async ({ page }) => {
+    await setup(page);
+    await page.goto("/edit/?position=0&play=9%2C9");
+    await expect(page.locator("svg.board circle[cx='9'][cy='9'][r='0.47']")).toHaveCount(1);
+    await expect(page.getByText("White to play.")).toBeVisible();
   });
 });
 

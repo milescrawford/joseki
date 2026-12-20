@@ -21,18 +21,25 @@ export class Api {
     return (await r.json()) as T;
   }
 
-  /** The user's saved joseki, null if none saved yet, undefined if signed out. */
-  async loadJoseki(): Promise<JosekiData | null | undefined> {
+  /** The user's saved joseki and their revision, null if none saved yet, undefined if signed out. */
+  async loadJoseki(): Promise<{ data: JosekiData; rev: number } | null | undefined> {
     const r = await this.call("GET", "/joseki");
     if (!r) return undefined;
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`Could not load joseki (${r.status})`);
-    return Api.json<JosekiData>(r);
+    return Api.json<{ data: JosekiData; rev: number }>(r);
   }
 
-  async saveJoseki(d: JosekiData): Promise<void> {
-    const r = await this.call("PUT", "/joseki", d);
-    if (r && !r.ok) throw new Error(`Could not save joseki (${r.status})`);
+  /**
+   * Save over revision `baseRev` (0: nothing saved yet). Returns the new revision, or undefined if
+   * signed out. Throws ConflictError if the joseki were saved from somewhere else since.
+   */
+  async saveJoseki(d: JosekiData, baseRev: number): Promise<number | undefined> {
+    const r = await this.call("PUT", "/joseki", { data: d, baseRev });
+    if (!r) return undefined;
+    if (r.status === 409) throw new ConflictError("Your joseki were changed on another device.");
+    if (!r.ok) throw new Error(`Could not save joseki (${r.status})`);
+    return (await Api.json<{ rev: number }>(r)).rev;
   }
 
   async loadScores(date: string): Promise<{ highScore: number; streak: number } | null | undefined> {
@@ -48,3 +55,6 @@ export class Api {
     if (r && !r.ok) throw new Error(`Could not save score (${r.status})`);
   }
 }
+
+/** The joseki were saved from another device since this page loaded them. */
+export class ConflictError extends Error {}

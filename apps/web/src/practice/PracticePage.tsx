@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  convertToLibrary, enabledEndPoints, GraphPractice, localDate, preparePractice, recordFailure, recordSuccess, selectedStarts,
-  showEvent, startPoints, successRatio, type DayScore, type GraphPracticeEvent, type JosekiData, type Move, type ShownStone,
+  endPointCount, localDate, Practice, preparePractice, recordFailure, recordSuccess, selectedStarts,
+  showEvent, startPoints, storeMove, successRatio, type DayScore, type PracticeEvent, type JosekiData, type Move, type ShownStone,
 } from "@joseki/core";
 import { track } from "../analytics";
 import { Board, type Marker } from "../board/Board";
@@ -22,18 +22,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Outcome =
   | { kind: "success"; comment: string }
-  | { kind: "fail"; passWasCorrect: boolean; moves: Move[] }
-  | { kind: "false_start"; moves: Move[] };
+  | { kind: "fail"; passWasCorrect: boolean; at: string; move: Move }
+  | { kind: "false_start"; at: string; move: Move };
 
 export function PracticePage({ config }: { config: AppConfig }) {
   const [data, setData] = useState<JosekiData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Practice runs on the joseki graph, converted in memory (the same ids every time) until data is stored as a graph.
-  const prepared = useMemo(() => (data ? preparePractice(convertToLibrary(data).library) : null), [data]);
-  const enabledCount = useMemo(() => (prepared ? enabledEndPoints(prepared) : 0), [prepared]);
+  const prepared = useMemo(() => (data ? preparePractice(data) : null), [data]);
+  const enabledCount = useMemo(() => (prepared ? endPointCount(prepared) : 0), [prepared]);
   const [savedStarts, setSavedStarts] = useState(loadPracticeStarts);
   const starts = useMemo(() => (prepared ? selectedStarts(prepared, savedStarts) : []), [prepared, savedStarts]);
-  const startList = useMemo(() => (prepared ? startPoints(prepared).filter((s) => s.on) : []), [prepared]);
+  const startList = useMemo(() => (prepared ? startPoints(prepared) : []), [prepared]);
   const toggleStart = (id: string, on: boolean) => {
     const next = on ? [...starts, id] : starts.filter((s) => s !== id);
     if (next.length === 0) return; // at least one must stay selected
@@ -58,7 +57,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
     );
   }, [config]);
 
-  const practice = useRef<GraphPractice | null>(null);
+  const practice = useRef<Practice | null>(null);
   const busy = useRef(false);
   const [, setTick] = useState(0);
   const redraw = () => setTick((t) => t + 1);
@@ -73,7 +72,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
 
   /** Show events one by one, like the old app. */
   const show = useCallback(
-    async (events: GraphPracticeEvent[], delay: number) => {
+    async (events: PracticeEvent[], delay: number) => {
       for (const e of events) {
         if (e.type === "position") {
           setShown(e.stones);
@@ -82,7 +81,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
         } else if (e.type === "stone") {
           if (e.color === "W") await sleep(delay);
           // Stone and last-move marker change in the same render.
-          setShown((s) => showEvent(s, { ...e, auto: false }));
+          setShown((s) => showEvent(s, e));
           setMarkers([{ kind: "last", x: e.x, y: e.y }]);
           setWhitePassed(false);
           redraw();
@@ -115,9 +114,9 @@ export function PracticePage({ config }: { config: AppConfig }) {
               return next;
             });
             track({ name: "practice", label: "fail" });
-            setOutcome({ kind: "fail", passWasCorrect: e.expected.some((m) => m.kind === "pass"), moves: practice.current!.movesPlayed });
+            setOutcome({ kind: "fail", passWasCorrect: e.expected.some((m) => m.kind === "pass"), at: e.at, move: e.libraryMove });
           } else {
-            setOutcome({ kind: "false_start", moves: practice.current!.movesPlayed });
+            setOutcome({ kind: "false_start", at: e.at, move: e.libraryMove });
           }
         }
       }
@@ -128,7 +127,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
   const reset = useCallback(async () => {
     if (!prepared) return;
     busy.current = true;
-    const p = new GraphPractice(prepared, { starts, smallBoard: small });
+    const p = new Practice(prepared, { starts, smallBoard: small });
     practice.current = p;
     setOutcome(null);
     setMarkers([]);
@@ -145,7 +144,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
     void reset();
   }, [reset]);
 
-  const act = async (f: (p: GraphPractice) => GraphPracticeEvent[]) => {
+  const act = async (f: (p: Practice) => PracticeEvent[]) => {
     const p = practice.current;
     if (!p || busy.current) return;
     if (p.status !== "playing") return void reset();
@@ -156,7 +155,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
   };
 
   if (loadError) return <p className="card border-danger p-2">Could not load joseki: {loadError}</p>;
-  const editLink = (moves: Move[]) => `/edit/?moves=${encodeURIComponent(JSON.stringify(moves))}`;
+  /** Opens the editor at the position before the wrong move, with that move played. */
+  const editLink = (at: string, move: Move) => `/edit/?position=${encodeURIComponent(at)}&play=${encodeURIComponent(storeMove(move))}`;
   const message =
     outcome?.kind === "success" ? { text: "Correct!", tone: "good" as const }
     : outcome?.kind === "fail" ? { text: "Oops!", tone: "bad" as const }
@@ -240,7 +240,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
         {outcome?.kind === "fail" && card("danger", "Not a correct move.", <>
           <p className="card-text">Incorrect! Check the board for correct continuations.</p>
           {outcome.passWasCorrect && <p className="card-text">Passing was also a correct option.</p>}
-          <p><a href={editLink(outcome.moves)}>Add this variation as a new joseki</a></p>
+          <p><a href={editLink(outcome.at, outcome.move)}>Add this variation as a new joseki</a></p>
           <p className="card-text">Click the board to continue.</p>
         </>)}
         {outcome?.kind === "success" && card("success", "Hooray!", <>
@@ -249,7 +249,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
         </>)}
         {outcome?.kind === "false_start" && card("info", "No Joseki Start Here!", <>
           <p className="card-text">No joseki currently start from this point. Check the board for correct continuations.</p>
-          <p><a href={editLink(outcome.moves)}>Add this variation as a new joseki</a></p>
+          <p><a href={editLink(outcome.at, outcome.move)}>Add this variation as a new joseki</a></p>
           <p className="card-text">Click the board to continue.</p>
         </>)}
       </div>

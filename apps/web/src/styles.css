@@ -56,26 +56,9 @@ body { overflow-y: scroll; }
 
 .board-bg { background-color: var(--board-color); }
 
-/* Joseki thumbnails on the Edit page */
-.menu-card {
-  width: calc(2.1 * var(--small-board));
-  height: calc(1.1 * var(--small-board));
-  overflow: hidden;
-  background-color: var(--bg-light);
-  position: relative;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-}
-.menu-card.bg-info { cursor: default; }
-.menu-board {
-  width: var(--small-board);
-  height: var(--small-board);
-  flex: 0 0 var(--small-board);
-  padding: 0;
-  background-color: var(--board-color);
-  margin-left: 0.4rem;
-}
+/* Named start and end points to jump to on the Edit page */
+.jump-list { max-height: 24rem; overflow-y: auto; }
+.jump-list .list-group-item { text-align: left; }
 
 textarea { width: 100%; height: 6em; padding: 0.5em; }
 
@@ -85,18 +68,6 @@ td { font-family: "Nanum Gothic Coding"; text-align: right; }
 .card.bg-danger a, .card.bg-success a, .card.bg-info a { color: white; }
 
 .cursor--pointer { cursor: pointer; }
-
-/* Dark overlay over disabled joseki and groups */
-.disabled-overlay {
-  position: absolute;
-  inset: 0;
-  background-color: rgba(0, 0, 0, 0.6);
-  z-index: 400;
-}
-.joseki-group > .disabled-overlay { border-radius: var(--border-radius); }
-.joseki-group__name--disabled { color: white; position: relative; z-index: 600; }
-.joseki-group__actions { position: absolute; right: 0.25rem; top: 0.125rem; z-index: 500; }
-.joseki-group__btn { line-height: inherit; }
 
 /* Board */
 .board { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; cursor: pointer; user-select: none; }

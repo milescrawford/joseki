@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import fixtures from "./legacy-fixtures.json";
+import starterV2 from "../src/starter-v2.json";
 import {
-  canonicalOrientation, convertToLibrary, emptyLibrary, indexLibrary, isWholeBoard, pass, play, starterData,
-  storeMove, upgradeJosekiData, type JosekiData, type Library, type Move,
+  canonicalOrientation, convertToLibrary, emptyLibrary, indexLibrary, isWholeBoard, pass, play,
+  storeMove, upgradeToV3, type JosekiDataV3, type Library, type Move,
 } from "../src/index.js";
 
-const v3 = (groups: { name: string; enabled?: boolean; josekis: { comment: string; enabled?: boolean; moves: Move[] }[] }[]): JosekiData => ({
+const v3 = (groups: { name: string; enabled?: boolean; josekis: { comment: string; enabled?: boolean; moves: Move[] }[] }[]): JosekiDataV3 => ({
   version: 3,
   settings: { allowUnrestrictedAutoStones: true },
   groups: groups.map((g, gi) => ({
@@ -151,21 +152,18 @@ describe("convertToLibrary", () => {
     expect(library.positions[1]!.start).toBeUndefined();
   });
 
-  it("disables the first position only disabled joseki use, and reports disabled prefixes", () => {
+  it("keeps joseki that were turned off as ordinary lines, and counts them", () => {
     const { library, report } = convertToLibrary(v3([
       { name: "On", josekis: [
         { comment: "kept", moves: p(15, 3, 13, 2, 16, 5) },
         { comment: "off branch", enabled: false, moves: p(15, 3, 13, 2, 12, 3, 11, 3) },
-        { comment: "off prefix", enabled: false, moves: p(15, 3, 13, 2) },
       ] },
       { name: "Off group", enabled: false, josekis: [{ comment: "g", moves: p(16, 2, 14, 2) }] },
     ]));
-    const [, , , , branch] = walk(library, 0, p(15, 3, 13, 2, 12, 3, 11, 3))!;
-    expect(library.positions[branch! - 1]!.disabled).toBe(true); // the move 12,3: the first one "kept" doesn't use
-    expect(library.positions[branch!]!.disabled).toBeUndefined();
-    expect(library.positions[walk(library, 0, p(16, 2))![1]!]!.disabled).toBe(true);
-    expect(report.disabledPrefixes).toEqual(["On / off prefix"]);
-    expect(walk(library, 0, p(15, 3, 13, 2, 16, 5))!.every((i) => !library.positions[i]!.disabled)).toBe(true);
+    expect(report.turnedOff).toBe(2);
+    for (const line of [p(15, 3, 13, 2, 12, 3, 11, 3), p(16, 2, 14, 2)]) {
+      expect(library.positions[walk(library, 0, line)!.at(-1)!]!.end).toBe(true);
+    }
   });
 
   it("cuts a line short at a move that repeats a position, so the graph never loops", () => {
@@ -189,17 +187,17 @@ describe("convertToLibrary", () => {
   });
 
   it("gives the same ids every time, so stats keyed on them hold while staging converts on load", () => {
-    const d = starterData();
+    const d = upgradeToV3(starterV2);
     expect(convertToLibrary(d)).toEqual(convertToLibrary(structuredClone(d)));
   });
 
   it.each(Object.entries(fixtures))("keeps every enabled joseki of %s playable", (_name, raw) => {
-    const data = upgradeJosekiData(raw);
+    const data = upgradeToV3(raw);
     expectEveryEnabledLinePlayable(data);
   });
 
-  it("keeps every enabled starter joseki playable, and stores shared openings once", () => {
-    const data = starterData();
+  it("keeps every starter joseki playable, and stores shared openings once", () => {
+    const data = upgradeToV3(starterV2);
     const { library, report } = expectEveryEnabledLinePlayable(data);
     const totalMoves = data.groups.flatMap((g) => g.josekis).reduce((n, j) => n + j.moves.length, 0);
     expect(report.positions).toBeLessThan(totalMoves);
@@ -207,18 +205,17 @@ describe("convertToLibrary", () => {
   });
 });
 
-/** Every enabled old joseki, rotated, is a path of enabled positions from its start point to an end point. */
-function expectEveryEnabledLinePlayable(data: JosekiData) {
+/** Every old joseki, rotated, is a path from the empty board to an end point. */
+function expectEveryEnabledLinePlayable(data: JosekiDataV3) {
   const { library, report } = convertToLibrary(data);
   const cut = new Set(report.truncated.map((t) => t.joseki));
   for (const g of data.groups) {
     for (const j of g.josekis) {
       const label = `${g.name} / ${j.comment || `#${j.id}`}`;
-      if (!(g.enabled && j.enabled) || j.moves.length === 0 || cut.has(label)) continue;
+      if (j.moves.length === 0 || cut.has(label)) continue;
       const line = canonicalOrientation(j.moves).map((m) => ({ ...m, auto: undefined })) as Move[];
       const path = walk(library, 0, line);
       expect(path, label).not.toBeNull();
-      expect(path!.some((i) => library.positions[i]!.disabled), label).toBe(false);
       expect(library.positions[path!.at(-1)!]!.end, label).toBe(true);
     }
   }

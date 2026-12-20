@@ -1,5 +1,5 @@
 import { gzipSync } from "node:zlib";
-import { convertToLibrary, upgradeJosekiData, type ConversionReport } from "@joseki/core";
+import { upgradeToV3, upgradeWithReport, type ConversionReport } from "@joseki/core";
 import type { Source } from "./migrate.js";
 
 /** Same limit as apps/api/src/store.ts (DynamoDB items max out at 400 KB). */
@@ -35,9 +35,9 @@ export async function libraryReport(source: Source): Promise<LibraryReport> {
   for await (const u of source.users()) {
     if (!u.joseki) continue;
     try {
-      const v3 = upgradeJosekiData(u.joseki.content);
-      const { library, report } = convertToLibrary(v3);
-      users.push({ email: u.email, v3: size(v3), v4: size(library), report });
+      const v3 = upgradeToV3(u.joseki.content);
+      const { data: library, report } = upgradeWithReport(u.joseki.content);
+      users.push({ email: u.email, v3: size(v3), v4: size(library), report: report! });
     } catch (e) {
       errors.push({ email: u.email, error: (e as Error).message.slice(0, 300) });
     }
@@ -71,7 +71,7 @@ function summarize(users: UserLibrary[], errors: number) {
     cases: {
       mergedDuplicates: { users: withAny((r) => r.mergedDuplicates), total: total((r) => r.mergedDuplicates) },
       wholeBoard: { users: withAny((r) => r.wholeBoard), total: total((r) => r.wholeBoard) },
-      disabledPrefixes: { users: withAny((r) => r.disabledPrefixes), total: total((r) => r.disabledPrefixes) },
+      turnedOff: { users: users.filter((u) => u.report.turnedOff > 0).length, total: sum((u) => u.report.turnedOff) },
       groupNamesKept: { users: withAny((r) => r.groupNamesKept), total: total((r) => r.groupNamesKept) },
       groupNamesOnEndPoints: { users: withAny((r) => r.groupNamesOnEndPoints), total: total((r) => r.groupNamesOnEndPoints) },
       groupNamesDropped: { users: withAny((r) => r.groupNamesDropped), total: total((r) => r.groupNamesDropped) },
