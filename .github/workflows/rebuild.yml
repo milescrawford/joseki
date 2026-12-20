@@ -1,21 +1,31 @@
 # Checks every pull request and push for the rebuild; pushes to `rebuild`
-# also deploy staging and verify it. (The old site's deploy is main.yml.)
+# also deploy staging and verify it. Production is only deployed by hand:
+#   gh workflow run Rebuild --ref rebuild [-f sha=<commit>]
+# which promotes the commit staging last deployed successfully (or `sha`).
+# (The old site's deploy is main.yml.)
 name: Rebuild
 
 on:
   pull_request:
   push:
     branches: [rebuild]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit to deploy to production (default: the one staging last deployed successfully)
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: rebuild-${{ github.ref }}
-  cancel-in-progress: true
+  group: rebuild-${{ github.event_name }}-${{ github.ref }}
+  # Never cancel a production deploy halfway.
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   check:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -75,4 +85,61 @@ jobs:
         if: failure()
         with:
           name: playwright-staging
+          path: apps/web/test-results
+
+  promote-prod:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/rebuild'
+    runs-on: ubuntu-latest
+    concurrency: deploy-prod
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Pick the commit
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          if [ -z "$SHA" ]; then
+            SHA=$(gh run list -R "$GITHUB_REPOSITORY" --workflow rebuild.yml --branch rebuild --event push --status success --limit 1 --json headSha -q '.[0].headSha')
+          fi
+          [ -n "$SHA" ] || { echo "No successful staging deploy found"; exit 1; }
+          echo "Promoting $SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pick.outputs.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::921103318190:role/joseki-github-deploy
+          aws-region: us-east-1
+      - run: pnpm --filter @joseki/web build
+      - name: Deploy production
+        working-directory: infra
+        run: npx cdk deploy JosekiCat-prod -c stage=prod --require-approval never --outputs-file cdk-outputs.json
+      - name: Site URL
+        id: site
+        run: |
+          url=$(node -p "require('./infra/cdk-outputs.json')['JosekiCat-prod'].SiteUrl")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Production: $url (commit ${{ steps.pick.outputs.sha }})" >> "$GITHUB_STEP_SUMMARY"
+      - run: pnpm --filter @joseki/web exec playwright install --with-deps chromium
+      - name: Verify production (browser, API and signed-in checks)
+        env:
+          BASE_URL: ${{ steps.site.outputs.url }}
+          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+        run: pnpm --filter @joseki/web e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-prod
           path: apps/web/test-results
