@@ -60,6 +60,21 @@ export class Game {
     this.history.push({ grid: [...this.top.grid], turn: other(color) });
   }
 
+  /**
+   * The position as a string: every point (. B W) plus the side to move.
+   * Two move orders that reach the same stones with the same side to move get the same key.
+   */
+  key(): string {
+    return this.top.grid.map((c) => c ?? ".").join("") + this.top.turn;
+  }
+
+  /** An independent copy, history included (for ko). */
+  clone(): Game {
+    const g = new Game(this.size);
+    g.history = [...this.history];
+    return g;
+  }
+
   /** Undo the last move or pass. */
   undo(): void {
     if (this.history.length > 1) this.history.pop();

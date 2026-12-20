@@ -95,3 +95,20 @@ describe("migrate", () => {
     expect(r.outcomes.map((o) => o.status)).toEqual(["skipped", "migrated"]);
   });
 });
+
+describe("libraryReport", () => {
+  it("converts every user in memory and sums up sizes and cases, writing nothing", async () => {
+    const { libraryReport } = await import("../src/library-report.js");
+    const josekis = [{ id: 1, comment: "a", moves: ["15,3", "13,2"] }, { id: 2, comment: "b", moves: ["3,15", "5,16", "2,13"] }];
+    const source = { async *users() {
+      yield { email: "a@x", joseki: { content: josekis, modified: "2026-01-01" } };
+      yield { email: "b@x", joseki: { content: { version: 99 }, modified: "2026-01-01" } };
+      yield { email: "c@x" };
+    } };
+    const r = await libraryReport(source);
+    expect(r.users.map((u) => u.email)).toEqual(["a@x"]);
+    expect(r.errors.map((e) => e.email)).toEqual(["b@x"]);
+    expect(r.users[0]!.report).toMatchObject({ josekis: 2, positions: 4, endPoints: 2 });
+    expect(r.summary).toMatchObject({ users: 1, errors: 1, usersOverLimit: 0 });
+  });
+});
