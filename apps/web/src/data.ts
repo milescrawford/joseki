@@ -34,6 +34,11 @@ export async function loadJoseki(config: AppConfig): Promise<JosekiData> {
 let latest: JosekiData | null = null;
 let running: Promise<void> | null = null;
 
+// The server's copy wins on load, so leaving mid-save would lose the edit: ask the browser to warn.
+window.addEventListener("beforeunload", (e) => {
+  if (running) e.preventDefault();
+});
+
 /**
  * Save locally at once and, when signed in, to the server. Server saves run one at a time; edits made
  * while one is running are sent together afterwards (only the newest version). Rejects with

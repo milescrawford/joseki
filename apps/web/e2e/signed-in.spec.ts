@@ -46,7 +46,9 @@ test.describe("signed in", () => {
   test("saves a joseki to the account, then deletes it", async ({ page }) => {
     await signIn(page);
     const name = `E2E check ${Date.now()}`;
-    const saved = () => page.waitForResponse((r) => r.url().endsWith("/api/joseki") && r.request().method() === "PUT");
+    // The save that sends (or no longer sends) the test name: earlier saves may still be finishing.
+    const saved = (withName: boolean) => page.waitForResponse((r) =>
+      r.url().endsWith("/api/joseki") && r.request().method() === "PUT" && (r.request().postData() ?? "").includes(name) === withName);
     const click = async (x: number, y: number) => {
       const box = (await page.locator("svg.board").first().boundingBox())!;
       await page.mouse.click(box.x + ((x + 0.8) / 19.6) * box.width, box.y + ((y + 0.8) / 19.6) * box.height);
@@ -59,7 +61,7 @@ test.describe("signed in", () => {
     await expect(page.getByText("Black to play.")).toBeVisible();
     await page.locator("label", { hasText: "End point" }).click();
     await page.locator("#position-name").fill(name);
-    const [r] = await Promise.all([saved(), page.locator("#position-name").press("Enter")]);
+    const [r] = await Promise.all([saved(true), page.locator("#position-name").press("Enter")]);
     expect(r.status()).toBe(200);
 
     // Prove it came from the server: drop the browser copy and reload.
@@ -71,7 +73,7 @@ test.describe("signed in", () => {
     page.on("dialog", (d) => void d.accept());
     await page.locator(".jump-list button", { hasText: "Empty board" }).click();
     await click(9, 9);
-    const [deleted] = await Promise.all([saved(), page.getByRole("button", { name: "Delete Move" }).click()]);
+    const [deleted] = await Promise.all([saved(false), page.getByRole("button", { name: "Delete Move" }).click()]);
     expect(deleted.status()).toBe(200);
     await page.evaluate(() => localStorage.removeItem("josekis"));
     await page.reload();
