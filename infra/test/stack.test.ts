@@ -46,6 +46,22 @@ describe("JosekiStack", () => {
     t.hasResourceProperties("AWS::CloudFront::Function", { FunctionCode: Match.stringLikeRegexp("index.html") });
   });
 
+  it("serves staging at staging.joseki.cat, with its DNS records", () => {
+    t.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({ Aliases: ["staging.joseki.cat"] }),
+    });
+    for (const Type of ["A", "AAAA"]) {
+      t.hasResourceProperties("AWS::Route53::RecordSet", { Name: "staging.joseki.cat.", Type, HostedZoneId: "Z06629202CBAD3P5O5FI9" });
+    }
+    t.hasResourceProperties("AWS::Cognito::UserPoolClient", {
+      CallbackURLs: ["https://staging.joseki.cat/login/", "http://localhost:5173/login/"],
+    });
+  });
+
+  it("leaves production DNS to the manual cutover", () => {
+    synth("prod").resourceCountIs("AWS::Route53::RecordSet", 0);
+  });
+
   it("serves /api/* through CloudFront without caching", () => {
     t.hasResourceProperties("AWS::CloudFront::Distribution", {
       DistributionConfig: Match.objectLike({ CacheBehaviors: [Match.objectLike({ PathPattern: "/api/*" })] }),
