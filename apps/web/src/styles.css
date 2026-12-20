@@ -56,9 +56,27 @@ body { overflow-y: scroll; }
 
 .board-bg { background-color: var(--board-color); }
 
-/* Named start and end points to jump to on the Edit page */
-.jump-list { max-height: 24rem; overflow-y: auto; }
-.jump-list .list-group-item { text-align: left; }
+/* Thumbnail cards of named start points and complete joseki on the Edit page, as on the old site */
+.menu-card {
+  width: calc(2.1 * var(--small-board));
+  height: calc(1.1 * var(--small-board));
+  overflow: hidden;
+  background-color: var(--bg-light);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: calc(2.1 * var(--small-board)) calc(1.1 * var(--small-board));
+}
+.menu-card.bg-info { cursor: default; }
+.menu-card__name { overflow: hidden; }
+.menu-board {
+  width: var(--small-board);
+  height: var(--small-board);
+  flex: 0 0 var(--small-board);
+  padding: 0;
+  background-color: var(--board-color);
+}
 
 textarea { width: 100%; height: 6em; padding: 0.5em; }
 

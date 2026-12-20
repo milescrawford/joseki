@@ -27,7 +27,14 @@ export async function setup(page: Page, opts: { welcomeSeen?: boolean; data?: un
 /** Click the intersection (x = column from left, y = row from top) on the first full board. */
 export async function clickPoint(page: Page, x: number, y: number) {
   const board = page.locator("svg.board").first();
-  const box = (await board.boundingBox())!;
+  // Wait for the board to stop moving (the page may still be scrolling back to it).
+  let box = (await board.boundingBox())!;
+  for (let i = 0; i < 40; i++) {
+    await page.waitForTimeout(50);
+    const next = (await board.boundingBox())!;
+    if (next.x === box.x && next.y === box.y) break;
+    box = next;
+  }
   // Full board viewBox: -0.8 .. 18.8 (19.6 units) on both axes.
   await page.mouse.click(box.x + ((x + 0.8) / 19.6) * box.width, box.y + ((y + 0.8) / 19.6) * box.height);
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { deployed } from "./helpers";
+import { clickPoint, deployed } from "./helpers";
 
 /*
  * Signed-in checks against a deployed stack, using a dedicated test account.
@@ -49,10 +49,7 @@ test.describe("signed in", () => {
     // The save that sends (or no longer sends) the test name: earlier saves may still be finishing.
     const saved = (withName: boolean) => page.waitForResponse((r) =>
       r.url().endsWith("/api/joseki") && r.request().method() === "PUT" && (r.request().postData() ?? "").includes(name) === withName);
-    const click = async (x: number, y: number) => {
-      const box = (await page.locator("svg.board").first().boundingBox())!;
-      await page.mouse.click(box.x + ((x + 0.8) / 19.6) * box.width, box.y + ((y + 0.8) / 19.6) * box.height);
-    };
+    const click = (x: number, y: number) => clickPoint(page, x, y);
     await page.goto("/edit/");
     await page.locator("svg.board").first().waitFor();
     // Two moves in the middle of the board, a line no real joseki uses; then make it a named end point.
@@ -67,18 +64,18 @@ test.describe("signed in", () => {
     // Prove it came from the server: drop the browser copy and reload.
     await page.evaluate(() => localStorage.removeItem("josekis"));
     await page.reload();
-    await expect(page.locator(".jump-list button", { hasText: name })).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator("section[aria-label='Complete Joseki'] button", { hasText: name })).toBeVisible({ timeout: 10_000 });
 
     // Delete the first of the two moves, which removes both positions.
     page.on("dialog", (d) => void d.accept());
-    await page.locator(".jump-list button", { hasText: "Empty board" }).click();
+    await page.locator("section[aria-label='Starting Points'] button", { hasText: "Empty board" }).click();
     await click(9, 9);
     const [deleted] = await Promise.all([saved(false), page.getByRole("button", { name: "Delete Move" }).click()]);
     expect(deleted.status()).toBe(200);
     await page.evaluate(() => localStorage.removeItem("josekis"));
     await page.reload();
-    await page.locator(".jump-list button").first().waitFor();
-    await expect(page.locator(".jump-list button", { hasText: name })).toHaveCount(0);
+    await page.locator("section[aria-label='Starting Points'] button").first().waitFor();
+    await expect(page.locator("section[aria-label='Complete Joseki'] button", { hasText: name })).toHaveCount(0);
   });
 
   test("records scores and streaks", async ({ page }) => {

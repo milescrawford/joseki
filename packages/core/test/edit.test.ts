@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   deleteImpact, deleteMove, EditError, emptyLibrary, indexLibrary, isDeadEnd, linePositions, namedPoints, pass, pathTo, play,
-  playMove, setComment, setEnd, setName, setStart, type Library, type Move,
+  playMove, setComment, setEnd, setName, setStart, thumbnailView, type Library, type Move,
 } from "../src/index.js";
 
 /** Play a line from the root, creating positions as needed; returns the library and the last position's id. */
@@ -132,5 +132,18 @@ describe("helpers", () => {
     expect(isDeadEnd(index, "0")).toBe(false);
     lib = setEnd(lib, "2", true);
     expect(isDeadEnd(indexLibrary(lib), "2")).toBe(false);
+  });
+});
+
+describe("thumbnailView", () => {
+  it("frames a corner joseki as a square that includes the corner", () => {
+    const v = thumbnailView([{ x: 15, y: 3 }, { x: 13, y: 2 }, { x: 16, y: 5 }]);
+    expect(v.maxX).toBe(18);
+    expect(v.minY).toBe(0);
+    expect(v.maxX - v.minX).toBe(v.maxY - v.minY);
+  });
+
+  it("shows the whole board when there are no stones", () => {
+    expect(thumbnailView([])).toEqual({ minX: 0, minY: 0, maxX: 18, maxY: 18 });
   });
 });

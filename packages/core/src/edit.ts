@@ -184,3 +184,29 @@ export function namedPoints(lib: Library): { id: string; name: string; start: bo
   return lib.positions.flatMap((p) => (p.name ? [{ id: p.id, name: p.name, start: !!p.start, end: !!p.end }] : []));
 }
 
+
+/**
+ * The part of the board a thumbnail shows: a square around the stones, widened to the edge when
+ * they are near it (as the old site's joseki cards did). No stones: the whole board.
+ */
+export function thumbnailView(stones: readonly { x: number; y: number }[]): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = 18, minY = 18, maxX = 0, maxY = 0;
+  for (const s of stones) {
+    minX = Math.min(minX, s.x); minY = Math.min(minY, s.y);
+    maxX = Math.max(maxX, s.x); maxY = Math.max(maxY, s.y);
+  }
+  if (minX > maxX) return { minX: 0, minY: 0, maxX: 18, maxY: 18 };
+  minX = minX < 5 ? 0 : minX - 1;
+  minY = minY < 5 ? 0 : minY - 1;
+  maxX = maxX > 13 ? 18 : maxX + 1;
+  maxY = maxY > 13 ? 18 : maxY + 1;
+  const w = maxX - minX, h = maxY - minY, side = Math.max(w, h);
+  if (w > h) {
+    if (maxY === 18 || minY + side > 18) minY = Math.max(0, maxY - side);
+    else maxY = minY + side;
+  } else if (h > w) {
+    if (maxX === 18 || minX + side > 18) minX = Math.max(0, maxX - side);
+    else maxX = minX + side;
+  }
+  return { minX, minY, maxX, maxY };
+}

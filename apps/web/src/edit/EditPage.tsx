@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  deleteImpact, deleteMove, EditError, indexLibrary, isDeadEnd, linePositions, namedPoints, parseStoredMove, pass, play, playMove,
+  deleteImpact, deleteMove, EditError, indexLibrary, isDeadEnd, linePositions, namedPoints, parseStoredMove, pass, play, playMove, thumbnailView,
   setComment, setEnd, setName, setStart, type JosekiData, type Move,
 } from "@joseki/core";
 import { track } from "../analytics";
@@ -11,7 +11,8 @@ import { ConflictError, loadJoseki, saveJoseki as persist, signedIn } from "../d
 /**
  * The joseki editor: one board showing a position of the library graph. Playing a stone moves to
  * that position, creating it if it is new (or linking to it if another move order already reaches
- * it). Named start and end points are listed for jumping around. Every change is saved at once.
+ * it). Named start points and complete joseki (end points) are shown as thumbnail cards below the
+ * board, for jumping around. Every change is saved at once.
  */
 export function EditPage({ config }: { config: AppConfig }) {
   const [lib, setLib] = useState<JosekiData | null>(null);
@@ -23,7 +24,6 @@ export function EditPage({ config }: { config: AppConfig }) {
   const [line, setLine] = useState<string[]>(["0"]);
   const cur = line[line.length - 1]!;
   const [problem, setProblem] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
 
   useEffect(() => {
     loadJoseki(config).then(
@@ -55,6 +55,27 @@ export function EditPage({ config }: { config: AppConfig }) {
   }, [config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const index = useMemo(() => (lib ? indexLibrary(lib) : null), [lib]);
+  /** A thumbnail card per named point, sorted by name (the empty board first); built once per library change. */
+  const cards = useMemo(() => {
+    if (!index) return { starts: [], ends: [] };
+    const all: PointCardData[] = namedPoints(index.library).map((p) => {
+      const stones = index.games[index.library.positions.findIndex((x) => x.id === p.id)]!.stones();
+      return { id: p.id, name: p.name, start: p.start, stones, view: thumbnailView(stones) };
+    });
+    const byName = (a: PointCardData, b: PointCardData) => (a.id === "0" ? -1 : b.id === "0" ? 1 : a.name.localeCompare(b.name));
+    return { starts: all.filter((c) => c.start).sort(byName), ends: all.filter((c) => !c.start).sort(byName) };
+  }, [index]);
+  const jump = useCallback((id: string) => {
+    if (!index) return;
+    setLine(linePositions(index, id));
+    setProblem(null);
+  }, [index]);
+  /** From a card further down the page: jump, and bring the board back into view. */
+  const boardRef = useRef<HTMLDivElement>(null);
+  const jumpFromCard = useCallback((id: string) => {
+    jump(id);
+    boardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [jump]);
 
   if (error) return <p className="card border-danger p-2">Could not load joseki: {error}</p>;
   if (!lib || !index) return <p>Loading...</p>;
@@ -93,11 +114,6 @@ export function EditPage({ config }: { config: AppConfig }) {
       if (e instanceof EditError) setProblem(e.message);
       else throw e;
     }
-  };
-
-  const jump = (id: string) => {
-    setLine(linePositions(index, id));
-    setProblem(null);
   };
 
   const playHere = (move: Move) => {
@@ -142,100 +158,124 @@ export function EditPage({ config }: { config: AppConfig }) {
     if (e.move.kind === "play") markers.push({ kind: "ghost", x: e.move.x, y: e.move.y, color: game.turn });
   }
 
-  const named = namedPoints(lib).filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()));
 
   return (
-    <div className="row g-2">
-      <div className="col-sm-8">
-        <div className="card board-bg">
-          <Board
-            stones={game.stones()}
-            markers={markers}
-            hoverColor={game.turn}
-            isValid={(x, y) => game.isValid(x, y)}
-            onPlay={(x, y) => playHere(play(x, y))}
-          />
-        </div>
-        <div className="text-center">
-          <div className="row justify-content-center g-2 mt-1">
-            <div className="col-auto">
-              <button className="btn text-nowrap btn-secondary border-primary" disabled={i === 0} onClick={back}>Back</button>
-            </div>
-            <div className="col-auto">
-              <button className="btn text-nowrap btn-secondary border-primary" disabled={i === 0} onClick={() => jump("0")}>Reset to Empty Board</button>
-            </div>
-            <div className="col-auto">
-              <button className="btn text-nowrap btn-info border-primary" onClick={() => playHere(pass())}>
-                Pass / Tenuki{passChild ? " (in library)" : ""}
-              </button>
-            </div>
-            <div className="col-auto">
-              <button className="btn text-nowrap btn-warning border-primary" disabled={!arrival} onClick={deleteArrival}>Delete Move</button>
-            </div>
+    <>
+      <div className="row g-2">
+        <div className="col-sm-8">
+          <div className="card board-bg" ref={boardRef}>
+            <Board
+              stones={game.stones()}
+              markers={markers}
+              hoverColor={game.turn}
+              isValid={(x, y) => game.isValid(x, y)}
+              onPlay={(x, y) => playHere(play(x, y))}
+            />
           </div>
-        </div>
-      </div>
-
-      <div className="col-sm-4">
-        {!signedIn() && (
-          <div className="card border-danger mb-3">
-            <div className="card-header h5">Warning!</div>
-            <div className="card-body">Joseki will only be stored locally and may be lost unless you log in.</div>
-          </div>
-        )}
-        {problem && <div className="card border-danger mb-2 p-2">{problem}</div>}
-
-        <div className="card border-info mb-2">
-          <div className="card-header h5">This Position</div>
-          <div className="card-body">
-            <p className="card-text">
-              {i === 0 ? "The empty board." : `${game.turn === "B" ? "Black" : "White"} to play.`}
-              {parents.length > 1 && ` Reached by ${parents.length} different moves.`}
-              {children.length > 0 && ` ${children.length} next move${children.length === 1 ? "" : "s"} marked on the board.`}
-            </p>
-            <Flag id="flag-start" label="Start point" checked={!!pos.start} disabled={i === 0 || !!pos.end}
-              onChange={(v) => edit(() => setStart(lib, cur, v))} />
-            <Flag id="flag-end" label="End point" checked={!!pos.end} disabled={i === 0 || !!pos.start}
-              onChange={(v) => edit(() => setEnd(lib, cur, v))} />
-            {pos.name !== undefined && (
-              <div className="mt-2">
-                <label htmlFor="position-name">Name:</label>
-                <TextField id="position-name" key={`name-${cur}`} value={pos.name} onCommit={(v) => edit(() => setName(lib, cur, v))} />
+          <div className="text-center">
+            <div className="row justify-content-center g-2 mt-1">
+              <div className="col-auto">
+                <button className="btn text-nowrap btn-secondary border-primary" disabled={i === 0} onClick={() => jump("0")}>Back to Empty</button>
               </div>
-            )}
-            <div className="mt-2">
-              <label htmlFor="position-comment">Notes:</label>
-              <TextField id="position-comment" key={`comment-${cur}`} multiline value={pos.comment ?? ""}
-                onCommit={(v) => edit(() => setComment(lib, cur, v))} />
+              <div className="col-auto">
+                <button className="btn text-nowrap btn-secondary border-primary" disabled={i === 0} onClick={back}>Back</button>
+              </div>
+              <div className="col-auto">
+                <button className="btn text-nowrap btn-info border-primary" onClick={() => playHere(pass())}>
+                  Pass / Tenuki{passChild ? " (in library)" : ""}
+                </button>
+              </div>
+              <div className="col-auto">
+                <button className="btn text-nowrap btn-warning border-primary" disabled={!arrival} onClick={deleteArrival}>Delete Move</button>
+              </div>
             </div>
-            {isDeadEnd(index, cur) && (
-              <p className="card-text text-danger mt-2">
-                No moves continue from here and it isn't an end point, so practice counts reaching it as a success. Mark it as an end point, or add moves.
-              </p>
-            )}
           </div>
         </div>
 
-        <div className="card border-info mb-2">
-          <div className="card-header h5">Jump To</div>
-          <div className="card-body">
-            <input className="form-control mb-2" type="search" placeholder="Filter by name" aria-label="Filter by name"
-              value={filter} onChange={(e) => setFilter(e.target.value)} />
-            <div className="list-group jump-list">
-              {named.map((p) => (
-                <button key={p.id} type="button" className={`list-group-item list-group-item-action ${p.id === cur ? "active" : ""}`}
-                  onClick={() => jump(p.id)}>
-                  {p.name} <span className="badge bg-info">{p.start ? "Start" : "End"}</span>
-                </button>
-              ))}
-              {named.length === 0 && <p className="card-text">No names match.</p>}
+        <div className="col-sm-4">
+          {!signedIn() && (
+            <div className="card border-danger mb-3">
+              <div className="card-header h5">Warning!</div>
+              <div className="card-body">Joseki will only be stored locally and may be lost unless you log in.</div>
+            </div>
+          )}
+          {problem && <div className="card border-danger mb-2 p-2">{problem}</div>}
+
+          <div className="card border-info mb-2">
+            <div className="card-header h5">This Position</div>
+            <div className="card-body">
+              <p className="card-text">
+                {i === 0 ? "The empty board." : `${game.turn === "B" ? "Black" : "White"} to play.`}
+                {parents.length > 1 && ` Reached by ${parents.length} different moves.`}
+                {children.length > 0 && ` ${children.length} next move${children.length === 1 ? "" : "s"} marked on the board.`}
+              </p>
+              <Flag id="flag-start" label="Start point" checked={!!pos.start} disabled={i === 0 || !!pos.end}
+                onChange={(v) => edit(() => setStart(lib, cur, v))} />
+              <Flag id="flag-end" label="End point" checked={!!pos.end} disabled={i === 0 || !!pos.start}
+                onChange={(v) => edit(() => setEnd(lib, cur, v))} />
+              {pos.name !== undefined && (
+                <div className="mt-2">
+                  <label htmlFor="position-name">Name:</label>
+                  <TextField id="position-name" key={`name-${cur}`} value={pos.name} onCommit={(v) => edit(() => setName(lib, cur, v))} />
+                </div>
+              )}
+              <div className="mt-2">
+                <label htmlFor="position-comment">Notes:</label>
+                <TextField id="position-comment" key={`comment-${cur}`} multiline value={pos.comment ?? ""}
+                  onCommit={(v) => edit(() => setComment(lib, cur, v))} />
+              </div>
+              {isDeadEnd(index, cur) && (
+                <p className="card-text text-danger mt-2">
+                  No moves continue from here and it isn't an end point, so practice counts reaching it as a success. Mark it as an end point, or add moves.
+                </p>
+              )}
             </div>
           </div>
+
         </div>
       </div>
-    </div>
+      <PointCards title="Starting Points" cards={cards.starts} current={cur} onJump={jumpFromCard} />
+      <PointCards title="Complete Joseki" cards={cards.ends} current={cur} onJump={jumpFromCard} />
+    </>
   );
 }
+
+type PointCardData = { id: string; name: string; start: boolean; stones: { x: number; y: number; c: "B" | "W" }[]; view: ReturnType<typeof thumbnailView> };
+
+/** A box of thumbnail cards, like the old site's joseki groups; a filter appears once there are many. */
+function PointCards({ title, cards, current, onJump }: { title: string; cards: PointCardData[]; current: string; onJump: (id: string) => void }) {
+  const [filter, setFilter] = useState("");
+  const shown = cards.filter((c) => c.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  return (
+    <section className="card border-info mt-3 point-cards" aria-label={title}>
+      <div className="card-header h5">{title}</div>
+      <div className="card-body p-2">
+        {cards.length > 12 && (
+          <input className="form-control mb-2" type="search" placeholder="Filter by name" aria-label={`Filter ${title}`}
+            value={filter} onChange={(e) => setFilter(e.target.value)} />
+        )}
+        <div className="d-flex flex-wrap gap-2">
+          {shown.map((c) => <PointCard key={c.id} card={c} selected={c.id === current} onJump={onJump} />)}
+        </div>
+        {cards.length === 0 && <p className="card-text">None yet.</p>}
+        {cards.length > 0 && shown.length === 0 && <p className="card-text">No names match.</p>}
+      </div>
+    </section>
+  );
+}
+
+/** One named point: a thumbnail of its position and its name. Skips re-drawing unless it changes. */
+const PointCard = memo(function PointCard({ card, selected, onJump }: { card: PointCardData; selected: boolean; onJump: (id: string) => void }) {
+  return (
+    <button type="button" className={`menu-card card border-primary p-1 ${selected ? "bg-info" : ""}`}
+      aria-current={selected || undefined} onClick={selected ? undefined : () => onJump(card.id)}>
+      <div className="d-flex gap-2 w-100">
+        <div className="menu-board"><Board stones={card.stones} view={card.view} /></div>
+        <div className="menu-card__name">{card.name}</div>
+      </div>
+    </button>
+  );
+});
 
 function Flag({ id, label, checked, disabled, onChange }: { id: string; label: string; checked: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
   return (
