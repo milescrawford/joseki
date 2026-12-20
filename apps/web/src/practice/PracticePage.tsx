@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  buildTree, enabledJosekis, localDate, Practice, recordFailure, recordSuccess, showEvent, successRatio,
-  type DayScore, type ShownStone, type JosekiData, type Move, type PracticeEvent,
+  convertToLibrary, enabledEndPoints, GraphPractice, localDate, preparePractice, recordFailure, recordSuccess, selectedStarts,
+  showEvent, startPoints, successRatio, type DayScore, type GraphPracticeEvent, type JosekiData, type Move, type ShownStone,
 } from "@joseki/core";
 import { track } from "../analytics";
 import { Board, type Marker } from "../board/Board";
 import type { AppConfig } from "../config";
 import { loadJoseki, loadServerScores, saveServerScore, signedIn } from "../data";
-import { loadDayScore, loadHighScore, markWelcomeSeen, saveDayScore, saveHighScore, welcomeSeen } from "../storage";
+import {
+  loadDayScore, loadHighScore, loadPracticeStarts, markWelcomeSeen, saveDayScore, saveHighScore, savePracticeStarts, welcomeSeen,
+} from "../storage";
 import { CountUp } from "./CountUp";
 import { useElementWidth } from "./useElementWidth";
 import { useMediaQuery } from "./useMediaQuery";
@@ -26,12 +28,23 @@ type Outcome =
 export function PracticePage({ config }: { config: AppConfig }) {
   const [data, setData] = useState<JosekiData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const enabledCount = useMemo(() => (data ? enabledJosekis(data).length : 0), [data]);
+  // Practice runs on the joseki graph, converted in memory (the same ids every time) until data is stored as a graph.
+  const prepared = useMemo(() => (data ? preparePractice(convertToLibrary(data).library) : null), [data]);
+  const enabledCount = useMemo(() => (prepared ? enabledEndPoints(prepared) : 0), [prepared]);
+  const [savedStarts, setSavedStarts] = useState(loadPracticeStarts);
+  const starts = useMemo(() => (prepared ? selectedStarts(prepared, savedStarts) : []), [prepared, savedStarts]);
+  const startList = useMemo(() => (prepared ? startPoints(prepared).filter((s) => s.on) : []), [prepared]);
+  const toggleStart = (id: string, on: boolean) => {
+    const next = on ? [...starts, id] : starts.filter((s) => s !== id);
+    if (next.length === 0) return; // at least one must stay selected
+    savePracticeStarts(next);
+    setSavedStarts(next);
+  };
   const [boxRef, width] = useElementWidth<HTMLDivElement>();
   const stacked = useMediaQuery(STACKED_QUERY);
   // Once the sidebar stacks, keep the corner view even though the board gets wider again.
   const small = width < SMALL_THRESHOLD || stacked;
-  const tree = useMemo(() => (data ? buildTree(data, { smallBoard: small }) : null), [data, small]);
+  const [nothingToPractice, setNothingToPractice] = useState(false);
 
   useEffect(() => {
     loadJoseki(config).then(setData, (e: Error) => setLoadError(e.message));
@@ -45,7 +58,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
     );
   }, [config]);
 
-  const practice = useRef<Practice | null>(null);
+  const practice = useRef<GraphPractice | null>(null);
   const busy = useRef(false);
   const [, setTick] = useState(0);
   const redraw = () => setTick((t) => t + 1);
@@ -60,22 +73,28 @@ export function PracticePage({ config }: { config: AppConfig }) {
 
   /** Show events one by one, like the old app. */
   const show = useCallback(
-    async (events: PracticeEvent[], delay: number) => {
+    async (events: GraphPracticeEvent[], delay: number) => {
       for (const e of events) {
-        if (e.type === "stone") {
-          if (e.color === "W" || e.auto) await sleep(delay);
+        if (e.type === "position") {
+          setShown(e.stones);
+          setMarkers([]);
+          redraw();
+        } else if (e.type === "stone") {
+          if (e.color === "W") await sleep(delay);
           // Stone and last-move marker change in the same render.
-          setShown((s) => showEvent(s, e));
+          setShown((s) => showEvent(s, { ...e, auto: false }));
           setMarkers([{ kind: "last", x: e.x, y: e.y }]);
           setWhitePassed(false);
           redraw();
         } else if (e.type === "pass") {
           if (e.color === "W" && delay > 0) setWhitePassed(true);
+          if (e.color === "W") await sleep(delay);
           setMarkers([]);
           redraw();
         } else if (e.type === "success") {
           setScore((s) => {
-            const next = recordSuccess(s, { comment: e.comment, playerMoves: e.playerMoves, enabledCount });
+            // Stats key on the end point's id; the name is what the player sees.
+            const next = recordSuccess(s, { comment: e.id, playerMoves: e.playerMoves, enabledCount });
             saveDayScore(next, localDate());
             saveHighScore(next.score);
             setHigh(loadHighScore());
@@ -83,7 +102,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
             return next;
           });
           track({ name: "practice", label: "success" });
-          setOutcome({ kind: "success", comment: e.comment });
+          setOutcome({ kind: "success", comment: e.name ?? "" });
         } else {
           const ghosts: Marker[] = e.expected.flatMap((m) => (m.kind === "play" ? [{ kind: "ghost", x: m.x, y: m.y } as Marker] : []));
           const cross: Marker[] = e.move.kind === "play" && e.type === "fail" ? [{ kind: "cross", x: e.move.x, y: e.move.y }] : [];
@@ -107,24 +126,26 @@ export function PracticePage({ config }: { config: AppConfig }) {
   );
 
   const reset = useCallback(async () => {
-    if (!tree) return;
+    if (!prepared) return;
     busy.current = true;
-    const p = new Practice(tree);
+    const p = new GraphPractice(prepared, { starts, smallBoard: small });
     practice.current = p;
     setOutcome(null);
     setMarkers([]);
     setShown([]);
     setWhitePassed(false);
     redraw();
-    await show(p.start(), 0);
+    const events = p.start();
+    setNothingToPractice(events.length === 0);
+    await show(events, MOVE_DELAY_MS);
     busy.current = false;
-  }, [tree, show]);
+  }, [prepared, starts, small, show]);
 
   useEffect(() => {
     void reset();
   }, [reset]);
 
-  const act = async (f: (p: Practice) => PracticeEvent[]) => {
+  const act = async (f: (p: GraphPractice) => GraphPracticeEvent[]) => {
     const p = practice.current;
     if (!p || busy.current) return;
     if (p.status !== "playing") return void reset();
@@ -134,7 +155,6 @@ export function PracticePage({ config }: { config: AppConfig }) {
     busy.current = false;
   };
 
-  const game = practice.current?.game;
   if (loadError) return <p className="card border-danger p-2">Could not load joseki: {loadError}</p>;
   const editLink = (moves: Move[]) => `/edit/?moves=${encodeURIComponent(JSON.stringify(moves))}`;
   const message =
@@ -142,6 +162,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
     : outcome?.kind === "fail" ? { text: "Oops!", tone: "bad" as const }
     : outcome?.kind === "false_start" ? { text: "False start!", tone: "neutral" as const }
     : whitePassed ? { text: "White Passed", tone: "neutral" as const }
+    : nothingToPractice ? { text: "Nothing to practice", tone: "neutral" as const }
     : !data ? { text: "Loading...", tone: "neutral" as const }
     : undefined;
 
@@ -161,7 +182,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
             markers={markers}
             corner={small}
             hoverColor={outcome ? undefined : "B"}
-            isValid={(x, y) => game?.isValid(x, y, "B") ?? false}
+            isValid={(x, y) => practice.current?.isValid(x, y) ?? false}
             onPlay={(x, y) => act((p) => p.playerPlay(x, y))}
             message={message}
           />
@@ -187,6 +208,28 @@ export function PracticePage({ config }: { config: AppConfig }) {
             </table>
           </div>
         </div>
+        {startList.length > 1 && (
+          <div className="card border-info mb-2">
+            <div className="card-header h5">Practice From</div>
+            <div className="card-body">
+              {startList.map((s) => {
+                const checked = starts.includes(s.id);
+                return (
+                  <div className="form-check" key={s.id}>
+                    <input className="form-check-input" type="checkbox" id={`start-${s.id}`} checked={checked}
+                      disabled={checked && starts.length === 1} onChange={(e) => toggleStart(s.id, e.target.checked)} />
+                    <label className="form-check-label" htmlFor={`start-${s.id}`}>{s.name}</label>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {nothingToPractice && (
+          <div className="card border-warning mb-2 p-2">
+            {small ? "None of the chosen joseki fit the corner shown on small screens." : "Nothing to practice from the chosen start points."} Choose other start points, or add joseki on the Edit page.
+          </div>
+        )}
         {!signedIn() && (
           <div className="card border-warning mb-2">
             <div className="card-header h5">All Time</div>
@@ -201,7 +244,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
           <p className="card-text">Click the board to continue.</p>
         </>)}
         {outcome?.kind === "success" && card("success", "Hooray!", <>
-          <p className="card-text">Your comment: "{outcome.comment}"</p>
+          {outcome.comment && <p className="card-text">Your comment: "{outcome.comment}"</p>}
           <p className="card-text">Click the board to continue.</p>
         </>)}
         {outcome?.kind === "false_start" && card("info", "No Joseki Start Here!", <>

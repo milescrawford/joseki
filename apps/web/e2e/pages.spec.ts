@@ -16,15 +16,29 @@ test.describe("practice", () => {
     await setup(page);
     await page.goto("/");
     await expect(page.locator("svg.board")).toBeVisible();
-    await clickPoint(page, 3, 3);
-    await expect(page.locator("svg.board circle[cx='2'][cy='5'][r='0.47']")).toHaveCount(1, { timeout: 5000 }); // white answers
+    // Practice stores joseki turned into the top-right corner: 3,3 2,5 5,2 becomes 15,3 13,2 16,5.
+    await clickPoint(page, 15, 3);
+    await expect(page.locator("svg.board circle[cx='13'][cy='2'][r='0.47']")).toHaveCount(1, { timeout: 5000 }); // white answers
     await page.waitForTimeout(300); // clicks are ignored while the reply animates
-    await clickPoint(page, 5, 2);
+    await clickPoint(page, 16, 5);
     await expect(page.getByText("Hooray!")).toBeVisible();
     await expect(page.getByText('Your comment: "Test joseki"')).toBeVisible();
     // The score counts up, so wait for it.
     const score = page.getByRole("row", { name: /^Score:/ }).getByRole("cell");
     await expect.poll(async () => Number(await score.innerText())).toBeGreaterThan(0);
+  });
+
+  test("lists the start points to practice from", async ({ page }) => {
+    await setup(page);
+    await page.goto("/");
+    // The test joseki's group name becomes a start point on its first move.
+    await expect(page.locator(".form-check-label")).toHaveText(["Empty board", "Existing Josekis"]);
+    // The theme hides the real checkbox and draws its own on the label, which is what people click.
+    await page.locator("label", { hasText: "Existing Josekis" }).click();
+    await expect(page.getByLabel("Existing Josekis")).not.toBeChecked();
+    await page.reload();
+    await expect(page.getByLabel("Existing Josekis")).not.toBeChecked();
+    await expect(page.getByLabel("Empty board")).toBeDisabled(); // the last one selected can't be unticked
   });
 
   test("flags a move that starts no joseki", async ({ page }) => {
@@ -38,8 +52,8 @@ test.describe("practice", () => {
   test("marks a wrong reply", async ({ page }) => {
     await setup(page);
     await page.goto("/");
-    await clickPoint(page, 3, 3);
-    await expect(page.locator("svg.board circle[cx='2'][cy='5'][r='0.47']")).toHaveCount(1, { timeout: 5000 });
+    await clickPoint(page, 15, 3);
+    await expect(page.locator("svg.board circle[cx='13'][cy='2'][r='0.47']")).toHaveCount(1, { timeout: 5000 });
     await page.waitForTimeout(300);
     await clickPoint(page, 10, 10);
     await expect(page.getByText("Not a correct move.")).toBeVisible();

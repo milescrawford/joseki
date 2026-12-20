@@ -9,3 +9,4 @@ export * from "./scoring.js";
 export * from "./edit.js";
 export * from "./starter.js";
 export * from "./library.js";
+export * from "./graph-practice.js";

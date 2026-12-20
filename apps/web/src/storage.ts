@@ -4,7 +4,7 @@ import { emptyDayScore, localDate, starterData, upgradeJosekiData, type DayScore
  * Browser storage. Uses the same localStorage keys as the old app, so people
  * who never signed in keep their joseki, high score and today's score.
  */
-const KEYS = { josekis: "josekis", high: "highScore", day: "day", dayScore: "dayScore", welcome: "welcomeSeen" };
+const KEYS = { josekis: "josekis", high: "highScore", day: "day", dayScore: "dayScore", welcome: "welcomeSeen", starts: "practiceStarts" };
 
 export function loadLocalJoseki(): JosekiData {
   const raw = localStorage.getItem(KEYS.josekis);
@@ -42,6 +42,17 @@ export const loadHighScore = () => Number.parseInt(localStorage.getItem(KEYS.hig
 export function saveHighScore(n: number) {
   if (n > loadHighScore()) localStorage.setItem(KEYS.high, String(n));
 }
+
+/** The start points chosen on the practice page (position ids), or null if never chosen. Kept on this device. */
+export function loadPracticeStarts(): string[] | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEYS.starts) ?? "null");
+    return Array.isArray(v) && v.every((x) => typeof x === "string") ? v : null;
+  } catch {
+    return null;
+  }
+}
+export const savePracticeStarts = (ids: string[]) => localStorage.setItem(KEYS.starts, JSON.stringify(ids));
 
 export const welcomeSeen = () => localStorage.getItem(KEYS.welcome) !== null;
 export const markWelcomeSeen = () => localStorage.setItem(KEYS.welcome, "seen");
