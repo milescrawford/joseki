@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allSymmetries, convertToLibrary, endPointCount, Practice, play, preparePractice, selectedStarts, starterData, startPoints, storeMove,
+  allSymmetries, convertToLibrary, correctCountsFor, emptyCorrectToday, endPointCount, endPointsCovered, practiceWeight, recordCorrect, Practice, play, preparePractice, selectedStarts, starterData, startPoints, storeMove,
   type PracticeEvent, type JosekiDataV3, type Library, type Move,
 } from "../src/index.js";
 
@@ -196,6 +196,86 @@ describe("Practice", () => {
     }
     const later = [...Array(20).keys()].map((s) => run(s + 1, 1)).find((r) => r.pr.status === "fail");
     expect(later, "a second move can fail").toBeDefined();
+  });
+
+  it("halves a joseki's chance after one correct answer today, quarters it after two, and keeps 5% after three", () => {
+    expect([0, 1, 2, 3, 4, 10].map(practiceWeight)).toEqual([1, 0.5, 0.25, 0.05, 0.05, 0.05]);
+  });
+
+  it("counts correct answers per joseki for today only", () => {
+    let c = recordCorrect(emptyCorrectToday("2026-12-22"), "7", "2026-12-22");
+    c = recordCorrect(c, "7", "2026-12-22");
+    c = recordCorrect(c, "9", "2026-12-22");
+    expect(correctCountsFor(c, "2026-12-22")).toEqual({ "7": 2, "9": 1 });
+    // A new day starts from nothing.
+    expect(correctCountsFor(c, "2026-12-23")).toEqual({});
+    expect(recordCorrect(c, "9", "2026-12-23")).toEqual({ date: "2026-12-23", counts: { "9": 1 } });
+  });
+
+  it("steers away from joseki answered correctly today, in proportion to their weight", () => {
+    // One first move, two possible replies from the app: two joseki.
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2) }, { name: "b", moves: p(15, 2, 16, 4) });
+    const a = lib.positions[at(lib, p(15, 2, 13, 2))]!.id;
+    // Only rounds where the player moves first, so the app picks the reply.
+    const share = (weight?: (id: string) => number) => {
+      let hits = 0;
+      let rounds = 0;
+      for (let seed = 1; seed <= 2000; seed++) {
+        const pr = new Practice(preparePractice(lib), { starts: ["0"], rng: mulberry32(seed), weight });
+        const events = [...pr.start()];
+        if (events.some((e) => e.type === "stone")) continue;
+        rounds++;
+        while (pr.status === "playing") {
+          const m = pr.expectedMoves()[0]!;
+          events.push(...(m.kind === "pass" ? pr.playerPass() : pr.playerPlay(m.x, m.y)));
+        }
+        if (events.some((e) => e.type === "success" && e.id === a)) hits++;
+      }
+      return hits / rounds;
+    };
+    expect(share()).toBeCloseTo(0.5, 1);
+    // Weights 0.5 vs 1: a third of the rounds; 0.05 vs 1: about 5%.
+    expect(share((id) => (id === a ? 0.5 : 1))).toBeCloseTo(1 / 3, 1);
+    expect(share((id) => (id === a ? 0.05 : 1))).toBeLessThan(0.08);
+    // Equal weights, however small, change nothing.
+    expect(share(() => 0.05)).toBeCloseTo(0.5, 1);
+  });
+
+  it("is just as likely to stop at an end point with moves below, unless that joseki was answered today", () => {
+    // "short" ends after one reply; "long" goes on from there.
+    const lib = library({ name: "short", moves: p(15, 2, 13, 2) }, { name: "long", moves: p(15, 2, 13, 2, 13, 3, 12, 3) });
+    const short = lib.positions[at(lib, p(15, 2, 13, 2))]!.id;
+    const stops = (weight?: (id: string) => number) => {
+      let n = 0;
+      let rounds = 0;
+      for (let seed = 1; seed <= 2000; seed++) {
+        const pr = new Practice(preparePractice(lib), { starts: ["0"], rng: mulberry32(seed), weight });
+        const events = [...pr.start()];
+        if (events.some((e) => e.type === "stone")) continue; // the app moved first
+        rounds++;
+        while (pr.status === "playing") {
+          const m = pr.expectedMoves()[0]!;
+          events.push(...(m.kind === "pass" ? pr.playerPass() : pr.playerPlay(m.x, m.y)));
+        }
+        if (events.some((e) => e.type === "success" && e.id === short)) n++;
+      }
+      return n / rounds;
+    };
+    const base = stops();
+    expect(stops((id) => (id === short ? 0.05 : 1))).toBeLessThan(base / 4);
+  });
+
+  it("reports the share of end points succeeded on today, rounded down", () => {
+    const lib = library({ name: "a", moves: p(15, 2, 13, 2) }, { name: "b", moves: p(15, 2, 16, 4) }, { name: "c", moves: p(15, 3, 13, 2) });
+    const pl = preparePractice(lib);
+    const id = (moves: Move[]) => lib.positions[at(lib, moves)]!.id;
+    expect(endPointsCovered(pl, {})).toBe(0);
+    expect(endPointsCovered(pl, { [id(p(15, 2, 13, 2))]: true })).toBe(33);
+    expect(endPointsCovered(pl, { [id(p(15, 2, 13, 2))]: true, [id(p(15, 2, 16, 4))]: true })).toBe(66);
+    // Ids that are not end points (a dead end, or a joseki since deleted) don't count.
+    expect(endPointsCovered(pl, { [id(p(15, 2))]: true, gone: true })).toBe(0);
+    expect(endPointsCovered(pl, Object.fromEntries(["a", "b", "c"].map((_, i) => [id([p(15, 2, 13, 2), p(15, 2, 16, 4), p(15, 3, 13, 2)][i]!), true])))).toBe(100);
+    expect(endPointsCovered(preparePractice(library()), {})).toBe(0);
   });
 
   it("counts every end point as a joseki in the library", () => {

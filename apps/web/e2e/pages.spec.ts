@@ -26,6 +26,12 @@ test.describe("practice", () => {
     // The score counts up, so wait for it.
     const score = page.getByRole("row", { name: /^Score:/ }).getByRole("cell");
     await expect.poll(async () => Number((await score.innerText()).replace(/,/g, ""))).toBeGreaterThan(0);
+    // The library's only joseki is done, so all of it is covered today.
+    const covered = page.getByRole("row", { name: /^Joseki Covered Today:/ }).getByRole("cell");
+    await expect.poll(async () => (await covered.innerText()).trim()).toBe("100 %");
+    // Today's correct answers are counted per joseki, so practice leans away from it.
+    const correct = await page.evaluate(() => JSON.parse(localStorage.getItem("correctToday") ?? "null"));
+    expect(Object.values(correct.counts)).toEqual([1]);
   });
 
   test("lists the start points to practice from", async ({ page }) => {

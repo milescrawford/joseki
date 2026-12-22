@@ -1,10 +1,12 @@
-import { emptyDayScore, localDate, starterData, upgradeJosekiData, type DayScore, type JosekiData } from "@joseki/core";
+import {
+  emptyCorrectToday, emptyDayScore, localDate, starterData, upgradeJosekiData, type CorrectToday, type DayScore, type JosekiData,
+} from "@joseki/core";
 
 /*
  * Browser storage. Uses the same localStorage keys as the old app, so people
  * who never signed in keep their joseki, high score and today's score.
  */
-const KEYS = { josekis: "josekis", high: "highScore", day: "day", dayScore: "dayScore", welcome: "welcomeSeen", starts: "practiceStarts" };
+const KEYS = { josekis: "josekis", high: "highScore", day: "day", dayScore: "dayScore", welcome: "welcomeSeen", starts: "practiceStarts", correct: "correctToday" };
 
 export function loadLocalJoseki(): JosekiData {
   const raw = localStorage.getItem(KEYS.josekis);
@@ -53,6 +55,18 @@ export function loadPracticeStarts(): string[] | null {
   }
 }
 export const savePracticeStarts = (ids: string[]) => localStorage.setItem(KEYS.starts, JSON.stringify(ids));
+
+/** Correct answers per joseki today, so practice can lean away from them. Kept on this device; a new day starts over. */
+export function loadCorrectToday(today = localDate()): CorrectToday {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEYS.correct) ?? "null");
+    if (v && typeof v.date === "string" && v.counts && typeof v.counts === "object") return v;
+  } catch {
+    /* unreadable: start over */
+  }
+  return emptyCorrectToday(today);
+}
+export const saveCorrectToday = (c: CorrectToday) => localStorage.setItem(KEYS.correct, JSON.stringify(c));
 
 export const welcomeSeen = () => localStorage.getItem(KEYS.welcome) !== null;
 export const markWelcomeSeen = () => localStorage.setItem(KEYS.welcome, "seen");

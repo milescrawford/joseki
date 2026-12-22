@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  endPointCount, localDate, Practice, preparePractice, recordFailure, recordSuccess, selectedStarts,
+  correctCountsFor, endPointCount, endPointsCovered, localDate, Practice, practiceWeight, preparePractice, recordCorrect, recordFailure, recordSuccess, selectedStarts,
   showEvent, startPoints, storeMove, successRatio, type DayScore, type PracticeEvent, type JosekiData, type Move, type ShownStone,
 } from "@joseki/core";
 import { track } from "../analytics";
@@ -8,7 +8,8 @@ import { Board, type Marker } from "../board/Board";
 import type { AppConfig } from "../config";
 import { loadJoseki, loadServerScores, saveServerScore, signedIn } from "../data";
 import {
-  loadDayScore, loadHighScore, loadPracticeStarts, markWelcomeSeen, saveDayScore, saveHighScore, savePracticeStarts, welcomeSeen,
+  loadCorrectToday, loadDayScore, loadHighScore, loadPracticeStarts, markWelcomeSeen, saveCorrectToday, saveDayScore, saveHighScore,
+  savePracticeStarts, welcomeSeen,
 } from "../storage";
 import { CountUp } from "./CountUp";
 import { useElementWidth } from "./useElementWidth";
@@ -67,6 +68,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [whitePassed, setWhitePassed] = useState(false);
   const [score, setScore] = useState<DayScore>(() => loadDayScore());
+  /** Correct answers per joseki today: rounds lean away from these. */
+  const correct = useRef(loadCorrectToday());
   const [high, setHigh] = useState(loadHighScore);
   const [showWelcome, setShowWelcome] = useState(() => !welcomeSeen());
 
@@ -92,6 +95,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
           setMarkers([]);
           redraw();
         } else if (e.type === "success") {
+          correct.current = recordCorrect(correct.current, e.id, localDate());
+          saveCorrectToday(correct.current);
           setScore((s) => {
             // Stats key on the end point's id; the name is what the player sees.
             const next = recordSuccess(s, { comment: e.id, playerMoves: e.playerMoves, enabledCount });
@@ -128,7 +133,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
   const reset = useCallback(async () => {
     if (!prepared) return;
     busy.current = true;
-    const p = new Practice(prepared, { starts, smallBoard: small });
+    const counts = correctCountsFor(correct.current, localDate());
+    const p = new Practice(prepared, { starts, smallBoard: small, weight: (id) => practiceWeight(counts[id] ?? 0) });
     practice.current = p;
     setOutcome(null);
     setMarkers([]);
@@ -201,7 +207,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
               <tbody>
                 <tr><th>Score:</th><td><CountUp value={score.score} /></td></tr>
                 <tr><th>Combo:</th><td><CountUp value={score.combo} /></td></tr>
-                <tr><th>Variations:</th><td><CountUp value={Object.keys(score.unique).length} /></td></tr>
+                <tr><th>Joseki Today:</th><td><CountUp value={Object.keys(score.unique).length} /></td></tr>
+                <tr><th>Joseki Covered Today:</th><td><CountUp value={prepared ? endPointsCovered(prepared, score.unique) : 0} /> %</td></tr>
                 <tr><th>Successful:</th><td><CountUp value={successRatio(score)} /> %</td></tr>
                 <tr><th>High Score:</th><td><CountUp value={high} /></td></tr>
                 <tr><th>Daily Streak:</th><td><CountUp value={score.streak} /></td></tr>

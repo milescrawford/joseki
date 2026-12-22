@@ -70,6 +70,41 @@ export function endPointCount(p: PracticeLibrary): number {
   return p.index.library.positions.filter((pos) => pos.end).length;
 }
 
+/**
+ * The percent (rounded down) of end points succeeded on today, from today's score's `unique` ids.
+ * Ids that are not end points of this library (dead ends, deleted joseki) don't count.
+ */
+export function endPointsCovered(p: PracticeLibrary, unique: Readonly<Record<string, true>>): number {
+  const ends = p.index.library.positions.filter((pos) => pos.end);
+  if (ends.length === 0) return 0;
+  return Math.floor((ends.filter((pos) => unique[pos.id]).length / ends.length) * 100);
+}
+
+/**
+ * How much practice leans toward a joseki, from how many times it was answered correctly today:
+ * its chance of coming up, compared with the others, is multiplied by this.
+ */
+export function practiceWeight(correctToday: number): number {
+  return [1, 0.5, 0.25][correctToday] ?? 0.05;
+}
+
+/** Correct answers per joseki (the end point's id, as in "success" events), for one day. */
+export type CorrectToday = { date: string; counts: Record<string, number> };
+
+export const emptyCorrectToday = (date: string): CorrectToday => ({ date, counts: {} });
+
+/** Today's counts: nothing if `c` is from another day. */
+export function correctCountsFor(c: CorrectToday, today: string): Record<string, number> {
+  return c.date === today ? c.counts : {};
+}
+
+export function recordCorrect(c: CorrectToday, id: string, today: string): CorrectToday {
+  const counts = correctCountsFor(c, today);
+  return { date: today, counts: { ...counts, [id]: (counts[id] ?? 0) + 1 } };
+}
+
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
 /** One of the 8 symmetries: optional vertical, horizontal and anti-diagonal flips, applied in that order. */
 type Sym = { v: boolean; h: boolean; a: boolean };
 const SYMS: Sym[] = [0, 1, 2, 3, 4, 5, 6, 7].map((b) => ({ v: !!(b & 1), h: !!(b & 2), a: !!(b & 4) }));
@@ -121,15 +156,17 @@ export class Practice {
   private swap = false;
   private playerMoves = 0;
   private live = new Map<Sym, Map<number, boolean>>();
+  private values = new Map<Sym, Map<number, number>>();
   private events: PracticeEvent[] = [];
 
   /**
    * @param starts ids of the start points the player selected
    * @param smallBoard only play what fits the top-right corner of the display
+   * @param weight how much to lean toward each joseki (by end point id; see `practiceWeight`), default 1
    */
   constructor(
     private readonly lib: PracticeLibrary,
-    private readonly opts: { starts: readonly string[]; smallBoard?: boolean; rng?: () => number },
+    private readonly opts: { starts: readonly string[]; smallBoard?: boolean; rng?: () => number; weight?: (id: string) => number },
   ) {}
 
   /** The current position's id (library coordinates), for "open in editor". */
@@ -146,8 +183,42 @@ export class Practice {
     return this.opts.rng ?? Math.random;
   }
 
-  private choose<T>(items: readonly T[]): T {
-    return items[Math.floor(this.rng() * items.length)]!;
+  /** One of `items`, with chances in proportion to `weights` (all equal: like picking uniformly). */
+  private choose<T>(items: readonly T[], weights?: readonly number[]): T {
+    if (!weights) return items[Math.floor(this.rng() * items.length)]!;
+    let r = this.rng() * weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < items.length; i++) {
+      r -= weights[i]!;
+      if (r < 0) return items[i]!;
+    }
+    return items.at(-1)!;
+  }
+
+  /**
+   * How much a round from position `i` (orientation `sym`) is worth practicing: the average weight
+   * of the joseki it would end on if every choice below were made at random. With every weight 1 it
+   * is 1 everywhere. The app picks each choice in proportion to this, so a joseki's chance of coming
+   * up is multiplied by its weight, compared with the others.
+   */
+  private value(sym: Sym, i: number): number {
+    if (!this.opts.smallBoard) sym = SYMS[0]!; // on the full board every orientation plays the same
+    let values = this.values.get(sym);
+    if (!values) this.values.set(sym, (values = new Map()));
+    const known = values.get(i);
+    if (known !== undefined) return known;
+    const pos = this.positions[i]!;
+    const w = this.opts.weight?.(pos.id) ?? 1;
+    const moves = this.usable(sym, i);
+    const below = moves.length === 0 ? w : mean(moves.map((e) => this.value(sym, e.to)));
+    // At an end point with moves below, a round stops half the time (see `finished`).
+    const v = moves.length > 0 && pos.end ? (w + below) / 2 : below;
+    values.set(i, v);
+    return v;
+  }
+
+  /** The value of the board after a move: the average over the readings it leaves. */
+  private valueOf(next: Reading[]): number {
+    return mean(next.map((r) => this.value(r.sym, r.cur)));
   }
 
   private get positions() {
@@ -218,11 +289,12 @@ export class Practice {
         this.status = "fail";
         return;
       }
-      // Each start point equally likely, then one of its symmetries.
+      // Each start point equally likely, then one of its symmetries (leaning away from joseki answered today).
       const starts = [...new Set(options.map((o) => o.start))];
-      const start = this.choose(starts);
-      const syms = options.filter((o) => o.start === start).map((o) => o.sym);
-      this.view = this.choose(syms);
+      const symsOf = (s: number) => options.filter((o) => o.start === s).map((o) => o.sym);
+      const start = this.choose(starts, starts.map((s) => mean(symsOf(s).map((sym) => this.value(sym, s)))));
+      const syms = symsOf(start);
+      this.view = this.choose(syms, syms.map((sym) => this.value(sym, start)));
       this.game = this.lib.index.games[start]!.clone();
       // Every orientation that shows the same stones is an equally good reading of the board.
       const look = (sym: Sym) =>
@@ -308,7 +380,8 @@ export class Practice {
   /** The app plays a random usable move (the first one leaves the player something to answer). */
   private respond(first: boolean) {
     const options = this.options(first ? (sym, to) => this.usable(sym, to).length > 0 : undefined);
-    const { move, next } = this.choose([...options.values()]);
+    const list = [...options.values()];
+    const { move, next } = this.choose(list, list.map((o) => this.valueOf(o.next)));
     const color = this.game.turn;
     if (move.kind === "pass") {
       this.game.pass();
@@ -326,9 +399,15 @@ export class Practice {
    * it succeeds half the time and continues the other half.
    */
   private finished(): boolean {
-    const left = this.options().size;
+    const options = [...this.options().values()];
     const atEnd = this.readings.find((r) => this.positions[r.cur]!.end);
-    if (left > 0 && !(atEnd && Math.floor(this.rng() * 2) === 0)) return false;
+    if (options.length > 0) {
+      if (!atEnd) return false;
+      // Stop half the time, less if this joseki was answered today and the moves below still need practice.
+      const w = this.opts.weight?.(this.positions[atEnd.cur]!.id) ?? 1;
+      const below = mean(options.map((o) => this.valueOf(o.next)));
+      if (this.rng() * (w + below) >= w) return false;
+    }
     // Name the end point if any reading is at one.
     const pos = this.positions[(atEnd ?? this.readings[0]!).cur]!;
     this.status = "success";
