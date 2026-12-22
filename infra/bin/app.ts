@@ -26,6 +26,6 @@ new JosekiStack(app, `JosekiCat-${config.stage}`, {
 new GithubDeployStack(app, "JosekiCat-github", {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: "us-east-1" },
   repo: "milescrawford/joseki",
-  branches: ["rebuild", "master"],
+  branches: ["master"],
   existingProviderArn: app.node.tryGetContext("githubOidcProviderArn"),
 });
