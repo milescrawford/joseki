@@ -65,6 +65,16 @@ test.describe("practice", () => {
     await expect(page.getByRole("link", { name: "Add this variation as a new joseki" })).toHaveAttribute("href", /\/edit\/\?position=0&play=9%2C9/);
   });
 
+  test("accepts a joseki in any corner and orientation", async ({ page }) => {
+    await setup(page);
+    await page.goto("/");
+    // The test joseki starts on the top-right 4-4 point (15,3); its image in the top-left corner is just as right.
+    await clickPoint(page, 3, 3);
+    // White answers with an image of its reply (13,2) in that corner: 5,2 or its mirror 2,5.
+    await expect(page.locator("svg.board circle[r='0.47']:is([cx='5'][cy='2'], [cx='2'][cy='5'])")).toHaveCount(1, { timeout: 5000 });
+    await expect(page.getByText("No Joseki Start Here!")).toHaveCount(0);
+  });
+
   test("marks a wrong reply", async ({ page }) => {
     await setup(page);
     await page.goto("/");

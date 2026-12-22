@@ -98,21 +98,29 @@ const mapMove = (m: Move, f: (x: number, y: number) => [number, number]): Move =
 const inCorner = (x: number, y: number) => x >= 9 && y <= 9;
 
 /**
+ * One way to read the board: a library position, the symmetry it is shown in, and the moves
+ * (library coordinates) that led to it. A board can match several readings at once: the empty
+ * board matches all 8, a position that is its own mirror image matches both mirrors. A move is
+ * right if it is right in any reading, and only the readings it was right in go on.
+ */
+type Reading = { sym: Sym; cur: number; moves: Move[] };
+
+/** The moves that would be right now, as shown on the board, each with the readings it leads to. */
+type Options = Map<string, { move: Move; next: Reading[] }>;
+
+/**
  * One practice round on the graph. Methods return the events to show, in order,
  * so the UI can animate them with its own delays.
  */
 export class Practice {
   status: PracticeStatus = "playing";
-  /** The current position's id (library coordinates), for "open in editor". */
-  positionId: string;
-  /** Every move from the empty board to here, in library coordinates (the start position's moves, then this round's). */
-  readonly movesPlayed: Move[] = [];
-  private cur: number;
+  private readings: Reading[] = [{ sym: SYMS[0]!, cur: 0, moves: [] }];
+  /** The board, in the library coordinates of `view`: the orientation the round started in. Every reading shows this same board. */
   private game!: Game;
-  private sym: Sym = SYMS[0]!;
+  private view: Sym = SYMS[0]!;
   private swap = false;
   private playerMoves = 0;
-  private live = new Map<number, boolean>();
+  private live = new Map<Sym, Map<number, boolean>>();
   private events: PracticeEvent[] = [];
 
   /**
@@ -122,9 +130,16 @@ export class Practice {
   constructor(
     private readonly lib: PracticeLibrary,
     private readonly opts: { starts: readonly string[]; smallBoard?: boolean; rng?: () => number },
-  ) {
-    this.cur = 0;
-    this.positionId = lib.index.library.positions[0]!.id;
+  ) {}
+
+  /** The current position's id (library coordinates), for "open in editor". */
+  get positionId(): string {
+    return this.positions[this.readings[0]!.cur]!.id;
+  }
+
+  /** Every move from the empty board to here, in library coordinates (the start position's moves, then this round's). */
+  get movesPlayed(): readonly Move[] {
+    return this.readings[0]!.moves;
   }
 
   private get rng() {
@@ -139,29 +154,46 @@ export class Practice {
     return this.lib.index.library.positions;
   }
 
-  /** Moves out of `i` that this round may use: ones that fit the corner if needed, and can still succeed. */
-  private usable(i: number) {
-    return this.lib.index.children[i]!.filter((e) => this.fits(e.move) && this.isLive(e.to));
+  /** Moves out of `i` that may be used in orientation `sym`: ones that fit the corner if needed, and can still succeed. */
+  private usable(sym: Sym, i: number) {
+    return this.lib.index.children[i]!.filter((e) => this.fits(sym, e.move) && this.isLive(sym, e.to));
   }
 
-  private fits(m: Move): boolean {
+  private fits(sym: Sym, m: Move): boolean {
     if (!this.opts.smallBoard || m.kind === "pass") return true;
-    return inCorner(...toDisplay(this.sym, m.x, m.y));
+    return inCorner(...toDisplay(sym, m.x, m.y));
   }
 
   /**
    * Whether a round at `i` can still end in success: it is an end point, or it has no moves at all
    * (a dead end, which counts as a success), or a usable move leads to such a position.
    */
-  private isLive(i: number): boolean {
-    const known = this.live.get(i);
+  private isLive(sym: Sym, i: number): boolean {
+    let live = this.live.get(sym);
+    if (!live) this.live.set(sym, (live = new Map()));
+    const known = live.get(i);
     if (known !== undefined) return known;
-    this.live.set(i, false); // the graph has no loops; this only guards against them
+    live.set(i, false); // the graph has no loops; this only guards against them
     const pos = this.positions[i]!;
     const moves = this.lib.index.children[i]!;
-    const result = !!pos.end || moves.length === 0 || moves.some((e) => this.fits(e.move) && this.isLive(e.to));
-    this.live.set(i, result);
+    const result = !!pos.end || moves.length === 0 || moves.some((e) => this.fits(sym, e.move) && this.isLive(sym, e.to));
+    live.set(i, result);
     return result;
+  }
+
+  /** Every reading's usable moves (only those `keep` accepts), grouped by how they look on the board. */
+  private options(keep?: (sym: Sym, to: number) => boolean): Options {
+    const out: Options = new Map();
+    for (const r of this.readings) {
+      for (const e of this.usable(r.sym, r.cur)) {
+        if (keep && !keep(r.sym, e.to)) continue;
+        const move = mapMove(e.move, (x, y) => toDisplay(r.sym, x, y));
+        const key = storeMove(move);
+        if (!out.has(key)) out.set(key, { move, next: [] });
+        out.get(key)!.next.push({ sym: r.sym, cur: e.to, moves: [...r.moves, e.move] });
+      }
+    }
+    return out;
   }
 
   /** Begin the round. Returns no events (and status "fail") if no selected start point can be practiced. */
@@ -173,16 +205,13 @@ export class Practice {
         if (!pos.start || !selected.has(pos.id)) return;
         if (!this.opts.smallBoard) {
           // On the full board every symmetry fits, so one check covers all 8.
-          this.sym = SYMS[0]!;
-          if (this.usable(i).length > 0) for (const sym of SYMS) options.push({ start: i, sym });
+          if (this.usable(SYMS[0]!, i).length > 0) for (const sym of SYMS) options.push({ start: i, sym });
           return;
         }
+        const stones = this.lib.index.games[i]!.stones();
         for (const sym of SYMS) {
-          this.sym = sym;
-          this.live.clear();
-          const stones = this.lib.index.games[i]!.stones();
-          if (this.opts.smallBoard && !stones.every((s) => inCorner(...toDisplay(sym, s.x, s.y)))) continue;
-          if (this.usable(i).length > 0) options.push({ start: i, sym });
+          if (!stones.every((s) => inCorner(...toDisplay(sym, s.x, s.y)))) continue;
+          if (this.usable(sym, i).length > 0) options.push({ start: i, sym });
         }
       });
       if (options.length === 0) {
@@ -192,15 +221,22 @@ export class Practice {
       // Each start point equally likely, then one of its symmetries.
       const starts = [...new Set(options.map((o) => o.start))];
       const start = this.choose(starts);
-      this.sym = this.choose(options.filter((o) => o.start === start)).sym;
-      this.live.clear();
-      this.moveTo(start);
+      const syms = options.filter((o) => o.start === start).map((o) => o.sym);
+      this.view = this.choose(syms);
       this.game = this.lib.index.games[start]!.clone();
+      // Every orientation that shows the same stones is an equally good reading of the board.
+      const look = (sym: Sym) =>
+        this.game
+          .stones()
+          .map((s) => `${s.c}${toDisplay(sym, s.x, s.y).join(",")}`)
+          .sort()
+          .join(" ");
+      const shown = look(this.view);
       const path = this.pathTo(start);
-      this.movesPlayed.push(...path);
+      this.readings = [this.view, ...syms.filter((s) => s !== this.view && look(s) === shown)].map((sym) => ({ sym, cur: start, moves: [...path] }));
 
       // Half the time the player moves first; otherwise the app does, if it can leave the player a move.
-      const appFirst = Math.floor(this.rng() * 2) === 1 && this.usable(start).some((e) => this.usable(e.to).length > 0);
+      const appFirst = Math.floor(this.rng() * 2) === 1 && this.options((sym, to) => this.usable(sym, to).length > 0).size > 0;
       const playerColor = appFirst ? other(this.game.turn) : this.game.turn;
       this.swap = playerColor === "W";
       const lastMove = path.at(-1);
@@ -212,17 +248,16 @@ export class Practice {
 
   playerPlay(x: number, y: number): PracticeEvent[] {
     return this.run(() => {
-      const [lx, ly] = toLibrary(this.sym, x, y);
+      const [gx, gy] = toLibrary(this.view, x, y);
       const color = this.game.turn;
-      if (!this.game.isValid(lx, ly, color)) return; // an illegal click does nothing
+      if (!this.game.isValid(gx, gy, color)) return; // an illegal click does nothing
       this.playerMoves++;
-      const libraryMove: Move = { kind: "play", x: lx, y: ly };
-      const edge = this.usable(this.cur).find((e) => storeMove(e.move) === storeMove(libraryMove));
-      const r = this.game.play(lx, ly, color);
-      this.movesPlayed.push(libraryMove);
+      const move: Move = { kind: "play", x, y };
+      const choice = this.options().get(storeMove(move));
+      const r = this.game.play(gx, gy, color);
       this.events.push({ type: "stone", color: "B", x, y, captured: r.ok ? this.shownPoints(r.captured) : [] });
-      if (!edge) return this.fail(libraryMove);
-      this.moveTo(edge.to);
+      if (!choice) return this.fail(move);
+      this.readings = choice.next;
       if (!this.finished()) this.respond(false);
     });
   }
@@ -230,13 +265,12 @@ export class Practice {
   playerPass(): PracticeEvent[] {
     return this.run(() => {
       this.playerMoves++;
-      const libraryMove: Move = { kind: "pass" };
-      const edge = this.usable(this.cur).find((e) => e.move.kind === "pass");
-      this.movesPlayed.push(libraryMove);
-      if (!edge) return this.fail(libraryMove);
+      const move: Move = { kind: "pass" };
+      const choice = this.options().get(storeMove(move));
+      if (!choice) return this.fail(move);
       this.game.pass();
       this.events.push({ type: "pass", color: "B" });
-      this.moveTo(edge.to);
+      this.readings = choice.next;
       if (!this.finished()) this.respond(false);
     });
   }
@@ -244,13 +278,13 @@ export class Practice {
   /** Whether the player may put a stone on this point (display coordinates), right or wrong. */
   isValid(x: number, y: number): boolean {
     if (this.status !== "playing" || !this.game) return false;
-    const [lx, ly] = toLibrary(this.sym, x, y);
-    return this.game.isValid(lx, ly, this.game.turn);
+    const [gx, gy] = toLibrary(this.view, x, y);
+    return this.game.isValid(gx, gy, this.game.turn);
   }
 
   /** Moves that would be correct right now, in display coordinates. */
   expectedMoves(): Move[] {
-    return this.usable(this.cur).map((e) => mapMove(e.move, (x, y) => toDisplay(this.sym, x, y)));
+    return [...this.options().values()].map((o) => o.move);
   }
 
   private run(f: () => void): PracticeEvent[] {
@@ -271,27 +305,19 @@ export class Practice {
     return path;
   }
 
-  private moveTo(i: number) {
-    this.cur = i;
-    this.positionId = this.positions[i]!.id;
-  }
-
   /** The app plays a random usable move (the first one leaves the player something to answer). */
   private respond(first: boolean) {
-    let options = this.usable(this.cur);
-    if (first) options = options.filter((e) => this.usable(e.to).length > 0);
-    const { move, to } = this.choose(options);
+    const options = this.options(first ? (sym, to) => this.usable(sym, to).length > 0 : undefined);
+    const { move, next } = this.choose([...options.values()]);
     const color = this.game.turn;
-    this.movesPlayed.push(move);
     if (move.kind === "pass") {
       this.game.pass();
       this.events.push({ type: "pass", color: "W" });
     } else {
-      const r = this.game.play(move.x, move.y, color);
-      const [x, y] = toDisplay(this.sym, move.x, move.y);
-      this.events.push({ type: "stone", color: "W", x, y, captured: r.ok ? this.shownPoints(r.captured) : [] });
+      const r = this.game.play(...toLibrary(this.view, move.x, move.y), color);
+      this.events.push({ type: "stone", color: "W", x: move.x, y: move.y, captured: r.ok ? this.shownPoints(r.captured) : [] });
     }
-    this.moveTo(to);
+    this.readings = next;
     if (!first) this.finished();
   }
 
@@ -300,33 +326,33 @@ export class Practice {
    * it succeeds half the time and continues the other half.
    */
   private finished(): boolean {
-    const left = this.usable(this.cur).length;
-    const pos = this.positions[this.cur]!;
-    if (left > 0 && !(pos.end && Math.floor(this.rng() * 2) === 0)) return false;
+    const left = this.options().size;
+    const atEnd = this.readings.find((r) => this.positions[r.cur]!.end);
+    if (left > 0 && !(atEnd && Math.floor(this.rng() * 2) === 0)) return false;
+    // Name the end point if any reading is at one.
+    const pos = this.positions[(atEnd ?? this.readings[0]!).cur]!;
     this.status = "success";
     this.events.push({ type: "success", id: pos.id, ...(pos.name ? { name: pos.name } : {}), playerMoves: this.playerMoves });
     return true;
   }
 
-  private fail(libraryMove: Move) {
+  /** The player's move (display coordinates) is in no reading. */
+  private fail(move: Move) {
+    const reading = this.readings[0]!;
+    const libraryMove = mapMove(move, (x, y) => toLibrary(reading.sym, x, y));
     this.status = this.playerMoves === 1 ? "false_start" : "fail";
-    this.events.push({
-      type: this.status,
-      move: mapMove(libraryMove, (x, y) => toDisplay(this.sym, x, y)),
-      expected: this.expectedMoves(),
-      at: this.positionId,
-      libraryMove,
-    });
+    this.events.push({ type: this.status, move, expected: this.expectedMoves(), at: this.positionId, libraryMove });
+    reading.moves.push(libraryMove);
   }
 
   private shown(x: number, y: number, c: Color): ShownStone {
-    const [dx, dy] = toDisplay(this.sym, x, y);
+    const [dx, dy] = toDisplay(this.view, x, y);
     return { x: dx, y: dy, c: this.swap ? other(c) : c };
   }
 
   private shownPoints(ps: Point[]): Point[] {
     return ps.map((p) => {
-      const [x, y] = toDisplay(this.sym, p.x, p.y);
+      const [x, y] = toDisplay(this.view, p.x, p.y);
       return { x, y };
     });
   }

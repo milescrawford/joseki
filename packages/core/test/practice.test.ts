@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  convertToLibrary, endPointCount, Practice, play, preparePractice, selectedStarts, starterData, startPoints, storeMove,
+  allSymmetries, convertToLibrary, endPointCount, Practice, play, preparePractice, selectedStarts, starterData, startPoints, storeMove,
   type PracticeEvent, type JosekiDataV3, type Library, type Move,
 } from "../src/index.js";
 
@@ -75,6 +75,60 @@ describe("Practice", () => {
       if (first.type === "stone") firsts.add(`${first.x},${first.y}`);
     }
     expect(firsts.size).toBe(8); // a 3-4 point has 8 images
+  });
+
+  it("accepts a move in any orientation the board allows, and answers in that orientation", () => {
+    const line = p(15, 2, 13, 2, 13, 3);
+    const lib = library({ name: "approach", moves: line });
+    const images = new Set(allSymmetries(line).map((s) => s.map(storeMove).join(" ")));
+    const firsts = new Set<string>();
+    let played = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const pr = new Practice(preparePractice(lib), { starts: ["0"], rng: mulberry32(seed) });
+      const start = pr.start();
+      if (start.some((e) => e.type === "stone")) continue; // the app moved first
+      // The empty board looks the same in every orientation, so all 8 images of the first move are right.
+      const expected = pr.expectedMoves();
+      expect(expected).toHaveLength(8);
+      const first = expected[played++ % 8]! as Move & { kind: "play" };
+      firsts.add(storeMove(first));
+      const reply = pr.playerPlay(first.x, first.y).find((e) => e.type === "stone" && e.color === "W");
+      expect(reply?.type).toBe("stone");
+      if (reply?.type !== "stone") continue;
+      // The answer continues the same image of the line, and from then on only that image is right.
+      const next = pr.expectedMoves();
+      expect(next).toHaveLength(1);
+      expect(images.has([first, play(reply.x, reply.y), next[0]!].map(storeMove).join(" ")), `seed ${seed}`).toBe(true);
+    }
+    expect(firsts.size).toBe(8);
+  });
+
+  it("accepts the mirror image of the expected move on a position that is its own mirror image", () => {
+    // Black 3-3 and white 4-4 sit on the corner's diagonal, so 15,2 and its mirror 16,3 are the same move.
+    const lib = library({ name: "hane", moves: p(16, 2, 15, 3, 15, 2) });
+    const start = at(lib, p(16, 2, 15, 3));
+    Object.assign(lib.positions[start]!, { start: true, name: "Diagonal" });
+    for (let seed = 1; seed <= 20; seed++) {
+      for (const pick of [0, 1]) {
+        const pr = new Practice(preparePractice(lib), { starts: [lib.positions[start]!.id], rng: mulberry32(seed) });
+        pr.start();
+        const expected = pr.expectedMoves();
+        expect(expected).toHaveLength(2);
+        const m = expected[pick]! as Move & { kind: "play" };
+        pr.playerPlay(m.x, m.y);
+        expect(pr.status, `seed ${seed}, move ${pick}`).toBe("success");
+      }
+    }
+  });
+
+  it("on the small board, accepts both orientations that fit the corner", () => {
+    const lib = library({ name: "approach", moves: p(15, 2, 13, 2, 13, 3) });
+    for (let seed = 1; seed <= 20; seed++) {
+      const pr = new Practice(preparePractice(lib), { starts: ["0"], smallBoard: true, rng: mulberry32(seed) });
+      if (pr.start().some((e) => e.type === "stone")) continue;
+      const expected = pr.expectedMoves().map(storeMove).sort();
+      expect(expected).toEqual([play(15, 2), play(16, 3)].map(storeMove).sort());
+    }
   });
 
   it("always shows the player as black, swapping colors when the player takes white", () => {
