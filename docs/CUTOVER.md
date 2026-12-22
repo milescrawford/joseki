@@ -22,7 +22,7 @@ Do steps 2–4 by hand, back to back, not through the promotion workflow. Its br
 2. Release the domain from the old distribution. This starts the outage. Save its current config and remove the alias:
    ```sh
    aws cloudfront get-distribution-config --id ECI832MQ2PI3L > old-dist.json   # keep this for rollback
-   jq '.DistributionConfig | .Aliases = {Quantity: 0} | .ViewerCertificate = {CloudFrontDefaultCertificate: true}' old-dist.json > old-dist-noalias.json
+   jq '.DistributionConfig | .Aliases = {Quantity: 0} | .ViewerCertificate = {CloudFrontDefaultCertificate: true, MinimumProtocolVersion: "TLSv1", CertificateSource: "cloudfront"}' old-dist.json > old-dist-noalias.json
    aws cloudfront update-distribution --id ECI832MQ2PI3L --if-match "$(jq -r .ETag old-dist.json)" --distribution-config file://old-dist-noalias.json
    ```
 3. Deploy prod with the domain: `pnpm --filter @joseki/web build && cd infra && npx cdk deploy JosekiCat-prod -c stage=prod`. Note the `CloudFrontDomain` output.
