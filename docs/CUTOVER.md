@@ -42,7 +42,31 @@ Do steps 2–4 by hand, back to back, not through the promotion workflow. Its br
 6. Once DNS has settled (an hour is plenty), run step 1 again. It only refreshes copies whose old file changed since, never replaces data saved on the new site, and lists any `conflict` (changed on both) for a manual look.
 7. Stop writes on the old site: remove or disable the old Chalice API (`/store`, `/store-score`). Keep the old `joseki` bucket as a read-only backup. Later, delete the old distribution `ECI832MQ2PI3L` and the `api.joseki.cat` record.
 
-From then on, `gh workflow run Rebuild --ref rebuild` deploys prod with the domain, and its browser tests check joseki.cat.
+From then on, `gh workflow run Rebuild --ref rebuild` deploys prod with the domain, and its browser tests check joseki.cat, until `master` takes over (next section).
+
+## Afterwards: `rebuild` becomes `master`
+The end state: `master` is the only long-lived branch and holds the rebuild. Staging (staging.joseki.cat, `JosekiCat-staging`) and prod (joseki.cat, `JosekiCat-prod`) both stay. Every push to `master` deploys staging, runs all the tests against it, and on success deploys the same commit to prod and tests that. Pull requests get the checks only. Do this once the old site is retired (cutover step 7: old API off, nothing left that needs `main.yml`).
+
+`master` is an ancestor of `rebuild` (nothing was committed to `master` since the rebuild started), so `master` is fast-forwarded, not merged.
+
+1. **Let `master` deploy.** In `infra/bin/app.ts`, set the `JosekiCat-github` stack's `branches` to `["rebuild", "master"]` and deploy it by hand: `cd infra && npx cdk deploy JosekiCat-github`. The deploy role then trusts runs on either branch. The other stacks are not touched.
+2. **On `rebuild`, in one commit:**
+   - Delete `.github/workflows/main.yml` (the old site's deploy). This must land before `master` moves: otherwise the push to `master` runs it and redeploys the old site and API.
+   - Delete `site/`, `api/`, and the old `.gitignore` lines (`.chalice`, `__pycache__`).
+   - Rename `.github/workflows/rebuild.yml` to `deploy.yml` (workflow name `Deploy`) and change it to:
+     - triggers: `pull_request`, `push` to `master`, `workflow_dispatch` (input `sha`, to redeploy or roll back to a given commit);
+     - `check` (typecheck, unit tests, build, local browser tests) on every run except `workflow_dispatch`;
+     - `deploy-staging`, `needs: check`, on pushes to `master`: deploy `JosekiCat-staging`, then browser tests against it, signed in (`E2E_EMAIL`/`E2E_PASSWORD`);
+     - `deploy-prod`, `needs: deploy-staging`, on pushes to `master`: check out the same commit, deploy `JosekiCat-prod`, browser tests against joseki.cat, signed in. On `workflow_dispatch` it runs alone, for the given `sha`;
+     - concurrency groups `deploy-staging` and `deploy-prod`, never cancelled mid-deploy. A newer push waiting in line replaces an older one that hasn't started, so prod always ends at the newest commit that passed staging.
+   - Update `CLAUDE.md` (no `rebuild` branch or "until cutover" notes; a push to `master` deploys staging, then prod) and the workflow references in `infra/bin/app.ts` and `README`s.
+   - Check it before pushing: `pnpm typecheck`, `pnpm test`, `pnpm --filter @joseki/web e2e`, `npx cdk synth`.
+3. **Push `rebuild`.** Nothing runs: GitHub reads the workflows from the pushed commit, and the new one only deploys from `master`.
+4. **Move `master`:** `git push origin rebuild:master` (a fast-forward; use `git push origin origin/rebuild:master` if the local branch is behind). That push runs the new workflow end to end: staging, then prod. Watch it: `gh run watch`. If prod's tests fail, prod keeps the commit it was given, and `gh workflow run Deploy -f sha=<last good commit>` puts the previous one back.
+5. **Tidy up:**
+   - Delete the `rebuild` branch on GitHub (`git push origin --delete rebuild`) and locally. Set `branches: ["master"]` in `infra/bin/app.ts` and deploy `JosekiCat-github` again.
+   - Delete the `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` repository secrets (only `main.yml` used them) and deactivate their IAM access key.
+   - Optional: protect `master` so changes go through a pull request with `check` passing, since every push now deploys to prod.
 
 ## Rolling back
 1. Remove `siteDomain` from `prod` in `infra/lib/config.ts` and `npx cdk deploy JosekiCat-prod -c stage=prod`, which releases `joseki.cat` from the prod distribution.
