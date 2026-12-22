@@ -1,27 +1,27 @@
-# Checks every pull request and push for the rebuild; pushes to `rebuild`
-# also deploy staging and verify it. Production is only deployed by hand:
-#   gh workflow run Rebuild --ref rebuild [-f sha=<commit>]
-# which promotes the commit staging last deployed successfully (or `sha`).
-# (The old site's deploy is main.yml.)
-name: Rebuild
+# Checks every pull request and push. A push to master then deploys staging and
+# tests it, and on success deploys the same commit to production and tests that.
+# To redeploy production at a given commit (e.g. to roll back):
+#   gh workflow run Deploy -f sha=<commit>
+name: Deploy
 
 on:
   pull_request:
   push:
-    branches: [rebuild]
+    branches: [master]
   workflow_dispatch:
     inputs:
       sha:
-        description: "Commit to deploy to production (default: the one staging last deployed successfully)"
-        required: false
+        description: "Commit to deploy to production"
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: rebuild-${{ github.event_name }}-${{ github.ref }}
-  # Never cancel a production deploy halfway.
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: deploy-${{ github.event_name }}-${{ github.ref }}
+  # Only pull request checks are cancelled by a newer push. Deploys are never cancelled
+  # halfway: a newer push to master waits, replacing any older one still waiting.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -49,7 +49,7 @@ jobs:
 
   deploy-staging:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/rebuild'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     concurrency: deploy-staging
     permissions:
@@ -87,30 +87,22 @@ jobs:
           name: playwright-staging
           path: apps/web/test-results
 
-  promote-prod:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/rebuild'
+  deploy-prod:
+    needs: deploy-staging
+    # After a push: only once staging passed. By hand: alone, for the given commit.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/master' && (
+        (github.event_name == 'push' && needs.deploy-staging.result == 'success') ||
+        github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     concurrency: deploy-prod
     permissions:
       contents: read
-      actions: read
       id-token: write
     steps:
-      - name: Pick the commit
-        id: pick
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ inputs.sha }}
-        run: |
-          if [ -z "$SHA" ]; then
-            SHA=$(gh run list -R "$GITHUB_REPOSITORY" --workflow rebuild.yml --branch rebuild --event push --status success --limit 1 --json headSha -q '.[0].headSha')
-          fi
-          [ -n "$SHA" ] || { echo "No successful staging deploy found"; exit 1; }
-          echo "Promoting $SHA"
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.pick.outputs.sha }}
+          ref: ${{ inputs.sha || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -130,7 +122,7 @@ jobs:
         run: |
           url=$(node -p "require('./infra/cdk-outputs.json')['JosekiCat-prod'].SiteUrl")
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "Production: $url (commit ${{ steps.pick.outputs.sha }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "Production: $url (commit $(git rev-parse HEAD))" >> "$GITHUB_STEP_SUMMARY"
       - run: pnpm --filter @joseki/web exec playwright install --with-deps chromium
       - name: Verify production (browser, API and signed-in checks)
         env:

@@ -1,15 +1,9 @@
-**/.chalice/deployments/
-**/.chalice/venv/
-__pycache__
-*.env
-**/.DS_Store
-
-# rebuild
 node_modules/
 dist/
 cdk.out/
 coverage/
 .env*
+*.env
 .DS_Store
 migration-report*.json
 test-results/

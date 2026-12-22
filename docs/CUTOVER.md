@@ -1,5 +1,7 @@
 # Switching joseki.cat to the rebuild
 
+**Status:** joseki.cat switched to the rebuild on 2026-12-21 (about 4 minutes down). The old site's deployment (CloudFront `ECI832MQ2PI3L`, bucket `joseki.milescrawford.com`, the Chalice API and `api.joseki.cat`) was deleted on 2026-12-22, so "Rolling back" below can no longer be done; the old `joseki` data bucket is kept as a backup. `master` took over from `rebuild` as described in the last section.
+
 Every step needs Miles's go-ahead. Commands run from the repo root on a machine with AWS credentials for account 921103318190 (us-east-1).
 
 ## How it is set up today

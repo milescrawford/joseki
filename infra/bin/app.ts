@@ -21,11 +21,11 @@ new JosekiStack(app, `JosekiCat-${config.stage}`, {
   webDist: path.resolve(here, "../../apps/web/dist"),
 });
 
-// One-time: lets GitHub Actions deploy staging (see .github/workflows/rebuild.yml).
+// Lets GitHub Actions deploy staging and production (see .github/workflows/deploy.yml). Deployed by hand:
 //   npx cdk deploy JosekiCat-github [-c githubOidcProviderArn=arn:...]
 new GithubDeployStack(app, "JosekiCat-github", {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: "us-east-1" },
   repo: "milescrawford/joseki",
-  branches: ["rebuild"],
+  branches: ["rebuild", "master"],
   existingProviderArn: app.node.tryGetContext("githubOidcProviderArn"),
 });
