@@ -7,7 +7,7 @@ const easeOutExpo = (t: number) => ((1 - Math.pow(2, -10 * t)) * 1024) / 1023;
 
 /**
  * A number that counts from its previous value to `value`, like the old
- * site's score table. It starts from 0 when first shown.
+ * site's score table, with thousands separators. It starts from 0 when first shown.
  */
 export function CountUp({ value }: { value: number }) {
   const [shown, setShown] = useState(0);
@@ -32,5 +32,5 @@ export function CountUp({ value }: { value: number }) {
     return () => cancelAnimationFrame(frame);
   }, [value]);
 
-  return <>{shown}</>;
+  return <>{shown.toLocaleString("en-US")}</>;
 }

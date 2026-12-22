@@ -73,8 +73,8 @@ test.describe("signed in", () => {
     const toEmpty = page.getByRole("button", { name: "Back to Empty" });
     if (await toEmpty.isEnabled()) await toEmpty.click();
     await click(9, 9);
-    await expect(page.getByRole("button", { name: "Delete Move" })).toBeEnabled();
-    const [deleted] = await Promise.all([saved(false), page.getByRole("button", { name: "Delete Move" }).click()]);
+    await expect(page.getByRole("button", { name: "Delete Branch" })).toBeEnabled();
+    const [deleted] = await Promise.all([saved(false), page.getByRole("button", { name: "Delete Branch" }).click()]);
     expect(deleted.status()).toBe(200);
     await page.evaluate(() => localStorage.removeItem("josekis"));
     await page.reload();

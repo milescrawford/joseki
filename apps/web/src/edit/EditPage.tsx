@@ -141,8 +141,8 @@ export function EditPage({ config }: { config: AppConfig }) {
     const fromId = lib.positions[arrival.from]!.id;
     const impact = deleteImpact(lib, fromId, arrival.move);
     const msg = impact.positions === 0
-      ? "Delete this move? The position is still reached another way, so nothing else is removed."
-      : `Delete this move? It removes ${impact.positions} position${impact.positions === 1 ? "" : "s"}` +
+      ? "Delete this branch? The position is still reached another way, so nothing else is removed."
+      : `Delete this branch? It removes ${impact.positions} position${impact.positions === 1 ? "" : "s"}` +
         (impact.endPoints > 0 ? `, including ${impact.endPoints} end point${impact.endPoints === 1 ? "" : "s"}.` : ", none of them end points.");
     if (!confirm(msg)) return;
     edit(() => deleteMove(lib, fromId, arrival.move));
@@ -182,11 +182,11 @@ export function EditPage({ config }: { config: AppConfig }) {
               </div>
               <div className="col-auto">
                 <button className="btn text-nowrap btn-info border-primary" onClick={() => playHere(pass())}>
-                  Pass / Tenuki{passChild ? " (in library)" : ""}
+                  Pass / Tenuki
                 </button>
               </div>
               <div className="col-auto">
-                <button className="btn text-nowrap btn-warning border-primary" disabled={!arrival} onClick={deleteArrival}>Delete Move</button>
+                <button className="btn text-nowrap btn-warning border-primary" disabled={!arrival} onClick={deleteArrival}>Delete Branch</button>
               </div>
             </div>
           </div>
@@ -207,7 +207,9 @@ export function EditPage({ config }: { config: AppConfig }) {
               <p className="card-text">
                 {i === 0 ? "The empty board." : `${game.turn === "B" ? "Black" : "White"} to play.`}
                 {parents.length > 1 && ` Reached by ${parents.length} different moves.`}
-                {children.length > 0 && ` ${children.length} next move${children.length === 1 ? "" : "s"} marked on the board.`}
+                {children.length > 0 && (passChild && children.length === 1
+                  ? " 1 next move: pass / tenuki."
+                  : ` ${children.length} next move${children.length === 1 ? "" : "s"}${passChild ? ", including pass/tenuki" : ""}.`)}
               </p>
               <Flag id="flag-start" label="Start point" checked={!!pos.start} disabled={i === 0 || !!pos.end}
                 onChange={(v) => edit(() => setStart(lib, cur, v))} />

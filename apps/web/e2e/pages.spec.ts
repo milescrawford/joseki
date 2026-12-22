@@ -25,7 +25,7 @@ test.describe("practice", () => {
     await expect(page.getByText('Your comment: "Test joseki"')).toBeVisible();
     // The score counts up, so wait for it.
     const score = page.getByRole("row", { name: /^Score:/ }).getByRole("cell");
-    await expect.poll(async () => Number(await score.innerText())).toBeGreaterThan(0);
+    await expect.poll(async () => Number((await score.innerText()).replace(/,/g, ""))).toBeGreaterThan(0);
   });
 
   test("lists the start points to practice from", async ({ page }) => {
