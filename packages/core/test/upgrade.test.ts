@@ -93,7 +93,7 @@ describe("upgradeJosekiData (to the current format, the graph)", () => {
   it("loads the starter set with its example start points", () => {
     const d = starterData();
     const starts = d.positions.filter((p) => p.start).map((p) => p.name);
-    expect(starts).toEqual(expect.arrayContaining(["Empty board", "4-4 approach", "3-3 invasion", "Setup Stone Examples"]));
-    expect(d.positions.filter((p) => p.end)).toHaveLength(25); // 26 joseki; two end on the same position
+    expect(starts.sort()).toEqual(["3-3 invasion", "4-4 approach", "Empty board"]);
+    expect(d.positions.filter((p) => p.end)).toHaveLength(24); // one end point for each of the 24 joseki
   });
 });

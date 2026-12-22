@@ -346,55 +346,6 @@
      "enabled": true
     }
    ]
-  },
-  {
-   "enabled": true,
-   "josekis": [
-    {
-     "comment": "Keep connected after standard attach in corner.",
-     "enabled": true,
-     "id": 31,
-     "moves": [
-      "15,3,true",
-      "16,5,true",
-      "13,2,true",
-      "16,3,true",
-      "16,2,true",
-      "17,2,true",
-      "16,4,true",
-      "17,3,true",
-      "15,5,false",
-      "17,4,false",
-      "15,4,false",
-      "16,6,false"
-     ]
-    },
-    {
-     "comment": "Push through after standard attach in corner.",
-     "enabled": true,
-     "id": 30,
-     "moves": [
-      "15,3,true",
-      "16,5,true",
-      "13,2,true",
-      "16,3,true",
-      "16,2,true",
-      "17,2,true",
-      "16,4,true",
-      "17,3,true",
-      "17,4,false",
-      "15,4,false",
-      "17,5,false",
-      "15,2,false",
-      "14,3,false",
-      "15,1,false",
-      "16,6,false",
-      "15,5,false",
-      "15,7,false"
-     ]
-    }
-   ],
-   "name": "Setup Stone Examples"
   }
  ],
  "userSettings": {
