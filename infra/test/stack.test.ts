@@ -58,8 +58,13 @@ describe("JosekiStack", () => {
     });
   });
 
-  it("leaves production DNS to the manual cutover", () => {
-    synth("prod").resourceCountIs("AWS::Route53::RecordSet", 0);
+  it("serves production at joseki.cat, leaving its DNS to the manual cutover", () => {
+    const p = synth("prod");
+    p.hasResourceProperties("AWS::CloudFront::Distribution", {
+      DistributionConfig: Match.objectLike({ Aliases: ["joseki.cat"] }),
+    });
+    p.hasResourceProperties("AWS::Cognito::UserPoolClient", { CallbackURLs: ["https://joseki.cat/login/"] });
+    p.resourceCountIs("AWS::Route53::RecordSet", 0);
   });
 
   it("serves /api/* through CloudFront without caching", () => {

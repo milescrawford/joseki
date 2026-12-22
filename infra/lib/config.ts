@@ -31,6 +31,6 @@ export const stages: Record<StageConfig["stage"], StageConfig> = {
     siteDomain: { name: "staging.joseki.cat", certificateArn: JOSEKI_CAT_CERT, hostedZone: JOSEKI_CAT_ZONE },
     extraOrigins: ["http://localhost:5173"],
   },
-  // At switch-over, add siteDomain: { name: "joseki.cat", certificateArn: JOSEKI_CAT_CERT } (see docs/CUTOVER.md).
-  prod: { stage: "prod", ...shared, extraOrigins: [] },
+  // No hostedZone: joseki.cat's DNS records are switched by hand (docs/CUTOVER.md).
+  prod: { stage: "prod", ...shared, siteDomain: { name: "joseki.cat", certificateArn: JOSEKI_CAT_CERT }, extraOrigins: [] },
 };
