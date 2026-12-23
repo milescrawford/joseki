@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  deleteImpact, deleteMove, EditError, indexLibrary, isDeadEnd, linePositions, namedPoints, parseStoredMove, pass, play, playMove, thumbnailView,
+  deleteImpact, deleteMove, EditError, fitsCorner, indexLibrary, isDeadEnd, linePositions, namedPoints, parseStoredMove, pass, play, playMove, thumbnailView,
   setComment, setEnd, setName, setStart, type JosekiData, type Move,
 } from "@joseki/core";
 import { track } from "../analytics";
 import { Board, type Marker } from "../board/Board";
+import { useSmallBoard } from "../board/useSmallBoard";
 import type { AppConfig } from "../config";
 import { ConflictError, loadJoseki, saveJoseki as persist, signedIn } from "../data";
 
@@ -12,7 +13,8 @@ import { ConflictError, loadJoseki, saveJoseki as persist, signedIn } from "../d
  * The joseki editor: one board showing a position of the library graph. Playing a stone moves to
  * that position, creating it if it is new (or linking to it if another move order already reaches
  * it). Named start points and complete joseki (end points) are shown as thumbnail cards below the
- * board, for jumping around. Every change is saved at once.
+ * board, for jumping around. Every change is saved at once. On small screens, as in practice, only the
+ * top-right corner is shown, and only the named points that fit in it.
  */
 export function EditPage({ config }: { config: AppConfig }) {
   const [lib, setLib] = useState<JosekiData | null>(null);
@@ -71,7 +73,12 @@ export function EditPage({ config }: { config: AppConfig }) {
     setProblem(null);
   }, [index]);
   /** From a card further down the page: jump, and bring the board back into view. */
-  const boardRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const [smallRef, small] = useSmallBoard<HTMLDivElement>();
+  const setBoardBox = useCallback((el: HTMLDivElement | null) => {
+    boardRef.current = el;
+    smallRef(el);
+  }, [smallRef]);
   const jumpFromCard = useCallback((id: string) => {
     jump(id);
     boardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -149,6 +156,9 @@ export function EditPage({ config }: { config: AppConfig }) {
     setLine(line.slice(0, -1));
   };
 
+  const stones = game.stones();
+  // A position that doesn't fit the corner (opened from a link) is shown whole.
+  const corner = small && fitsCorner(stones);
   const passChild = children.find((e) => e.move.kind === "pass");
   const markers: Marker[] = [];
   if (arrival?.move.kind === "play" && game.at(arrival.move.x, arrival.move.y)) {
@@ -163,10 +173,11 @@ export function EditPage({ config }: { config: AppConfig }) {
     <>
       <div className="row g-2">
         <div className="col-sm-8">
-          <div className="card board-bg" ref={boardRef}>
+          <div className="card board-bg" ref={setBoardBox}>
             <Board
-              stones={game.stones()}
+              stones={stones}
               markers={markers}
+              corner={corner}
               hoverColor={game.turn}
               isValid={(x, y) => game.isValid(x, y)}
               onPlay={(x, y) => playHere(play(x, y))}
@@ -236,17 +247,24 @@ export function EditPage({ config }: { config: AppConfig }) {
 
         </div>
       </div>
-      <PointCards title="Starting Points" cards={cards.starts} current={cur} onJump={jumpFromCard} />
-      <PointCards title="Complete Joseki" cards={cards.ends} current={cur} onJump={jumpFromCard} />
+      <PointCards title="Starting Points" cards={cards.starts} small={small} current={cur} onJump={jumpFromCard} />
+      <PointCards title="Complete Joseki" cards={cards.ends} small={small} current={cur} onJump={jumpFromCard} />
     </>
   );
 }
 
 type PointCardData = { id: string; name: string; start: boolean; stones: { x: number; y: number; c: "B" | "W" }[]; view: ReturnType<typeof thumbnailView> };
 
-/** A box of thumbnail cards, like the old site's joseki groups; a filter appears once there are many. */
-function PointCards({ title, cards, current, onJump }: { title: string; cards: PointCardData[]; current: string; onJump: (id: string) => void }) {
+/**
+ * A box of thumbnail cards, like the old site's joseki groups; a filter appears once there are many.
+ * On small screens only the cards that fit the corner are offered.
+ */
+function PointCards({ title, cards: all, small, current, onJump }: {
+  title: string; cards: PointCardData[]; small: boolean; current: string; onJump: (id: string) => void;
+}) {
   const [filter, setFilter] = useState("");
+  const cards = small ? all.filter((c) => fitsCorner(c.stones)) : all;
+  const hidden = all.length - cards.length;
   const shown = cards.filter((c) => c.name.toLowerCase().includes(filter.trim().toLowerCase()));
   return (
     <section className="card border-info mt-3 point-cards" aria-label={title}>
@@ -261,6 +279,11 @@ function PointCards({ title, cards, current, onJump }: { title: string; cards: P
         </div>
         {cards.length === 0 && <p className="card-text">None yet.</p>}
         {cards.length > 0 && shown.length === 0 && <p className="card-text">No names match.</p>}
+        {hidden > 0 && (
+          <p className="card-text text-muted mt-2 mb-0">
+            {hidden} more {hidden === 1 ? "doesn't" : "don't"} fit the corner shown on small screens.
+          </p>
+        )}
       </div>
     </section>
   );

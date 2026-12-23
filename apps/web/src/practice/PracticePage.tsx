@@ -12,12 +12,8 @@ import {
   savePracticeStarts, welcomeSeen,
 } from "../storage";
 import { CountUp } from "./CountUp";
-import { useElementWidth } from "./useElementWidth";
-import { useMediaQuery } from "./useMediaQuery";
+import { useSmallBoard } from "../board/useSmallBoard";
 
-const SMALL_THRESHOLD = 600;
-/** Below the theme's `sm` breakpoint (700px) the sidebar stacks under the board. */
-const STACKED_QUERY = "(max-width: 699.98px)";
 const MOVE_DELAY_MS = 250;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -40,10 +36,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
     savePracticeStarts(next);
     setSavedStarts(next);
   };
-  const [boxRef, width] = useElementWidth<HTMLDivElement>();
-  const stacked = useMediaQuery(STACKED_QUERY);
-  // Once the sidebar stacks, keep the corner view even though the board gets wider again.
-  const small = width < SMALL_THRESHOLD || stacked;
+  const [boxRef, small] = useSmallBoard<HTMLDivElement>();
   const [nothingToPractice, setNothingToPractice] = useState(false);
 
   useEffect(() => {

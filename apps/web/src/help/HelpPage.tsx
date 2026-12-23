@@ -28,6 +28,7 @@ export function HelpPage() {
             <p>You can click existing joseki in the menu below to edit them, toggle them on/off in practice sessions, or remove them.</p>
             <p>Joseki can be created in named groups, and each group can be toggled on/off in practice sessions. This allows you to practice just the groups you'd like to focus on.</p>
             <p>All joseki are automatically mirrored, rotated, and played by both colors during practice sessions - no need to manually enter these variations.</p>
+            <p>On small screens, only the corner of the board will be shown, and only joseki that fit in the corner will be listed.</p>
             <p className="mb-0">Lastly, setup stones let you set the board to a position before your joseki, for more complex studies!</p>
           </Card>
         </div>

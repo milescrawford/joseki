@@ -130,7 +130,10 @@ const mapMove = (m: Move, f: (x: number, y: number) => [number, number]): Move =
 };
 
 /** The visible corner on small screens: columns 9-18, rows 0-9 (top right). */
-const inCorner = (x: number, y: number) => x >= 9 && y <= 9;
+export const inCorner = (x: number, y: number) => x >= 9 && y <= 9;
+
+/** Whether every stone lies in the corner shown on small screens (no stones: yes). */
+export const fitsCorner = (stones: readonly { x: number; y: number }[]) => stones.every((s) => inCorner(s.x, s.y));
 
 /**
  * One way to read the board: a library position, the symmetry it is shown in, and the moves

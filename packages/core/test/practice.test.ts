@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allSymmetries, convertToLibrary, correctCountsFor, emptyCorrectToday, endPointCount, endPointsCovered, practiceWeight, recordCorrect, Practice, play, preparePractice, selectedStarts, starterData, startPoints, storeMove,
+  allSymmetries, convertToLibrary, correctCountsFor, fitsCorner, emptyCorrectToday, endPointCount, endPointsCovered, practiceWeight, recordCorrect, Practice, play, preparePractice, selectedStarts, starterData, startPoints, storeMove,
   type PracticeEvent, type JosekiDataV3, type Library, type Move,
 } from "../src/index.js";
 
@@ -337,5 +337,17 @@ describe("Practice", () => {
     const pr = new Practice(preparePractice(lib), { starts: ["no such id"] });
     expect(pr.start()).toEqual([]);
     expect(pr.status).toBe("fail");
+  });
+});
+
+describe("fitsCorner", () => {
+  it("accepts stones in columns 9-18, rows 0-9", () => {
+    expect(fitsCorner([{ x: 15, y: 3 }, { x: 9, y: 9 }, { x: 18, y: 0 }])).toBe(true);
+    expect(fitsCorner([])).toBe(true);
+  });
+
+  it("rejects a stone left of column 9 or below row 9", () => {
+    expect(fitsCorner([{ x: 15, y: 3 }, { x: 8, y: 3 }])).toBe(false);
+    expect(fitsCorner([{ x: 15, y: 3 }, { x: 15, y: 10 }])).toBe(false);
   });
 });
