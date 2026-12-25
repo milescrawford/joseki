@@ -22,7 +22,7 @@ test.describe("practice", () => {
     await page.waitForTimeout(300); // clicks are ignored while the reply animates
     await clickPoint(page, 16, 5);
     await expect(page.getByText("Hooray!")).toBeVisible();
-    await expect(page.getByText('Your comment: "Test joseki"')).toBeVisible();
+    await expect(page.getByText('Joseki: "Test joseki"')).toBeVisible();
     // The score counts up, so wait for it.
     const score = page.getByRole("row", { name: /^Score:/ }).getByRole("cell");
     await expect.poll(async () => Number((await score.innerText()).replace(/,/g, ""))).toBeGreaterThan(0);

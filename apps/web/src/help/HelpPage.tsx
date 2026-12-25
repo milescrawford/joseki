@@ -24,12 +24,13 @@ export function HelpPage() {
         <div className="col-sm-8">
           <Card border="info" title="Edit Screen">
             <p>Joseki Cat begins with just a few common joseki to get you started - adding your own is the whole point!</p>
-            <p>Enter moves and an optional comment, then hit save. Your new joseki will appear in practice sessions, and the comment will be displayed once it is completed.</p>
-            <p>You can click existing joseki in the menu below to edit them, toggle them on/off in practice sessions, or remove them.</p>
-            <p>Joseki can be created in named groups, and each group can be toggled on/off in practice sessions. This allows you to practice just the groups you'd like to focus on.</p>
+            <p>Play stones on the board to enter a joseki move by move. Faded stones show the moves already in your library from that position. Use Pass / Tenuki when a player plays elsewhere. Back steps one move up the line, and Delete Branch removes the move that led to the current position, along with everything after it.</p>
+            <p>When you reach the end of a joseki, tick End point and give it a name. Practice shows the name when you finish that joseki. Tick Start point to let practice begin from a position partway in, and choose your start points on the practice page. Notes let you add your own comments to any position.</p>
+            <p>If two move orders lead to the same position, they share it, so there's no need to enter the rest of the joseki twice.</p>
+            <p>Your start points and complete joseki are listed below the board. Click one to jump to it.</p>
             <p>All joseki are automatically mirrored, rotated, and played by both colors during practice sessions - no need to manually enter these variations.</p>
-            <p>On small screens, only the corner of the board will be shown, and only joseki that fit in the corner will be listed.</p>
-            <p className="mb-0">Lastly, setup stones let you set the board to a position before your joseki, for more complex studies!</p>
+            <p>Every change is saved as you make it. When you're logged in, your joseki and today's score follow you between devices: switch to another phone or computer and it picks up where you left off.</p>
+            <p className="mb-0">On small screens, only the corner of the board will be shown, and only joseki that fit in the corner will be listed.</p>
           </Card>
         </div>
       </div>
@@ -43,7 +44,7 @@ export function HelpPage() {
         <div className="col-sm-6">
           <Card border="warning" title="How to Use">
             <p>Remember, just memorizing joseki isn't that helpful!</p>
-            <p>I suggest entering joseki you learn (and understand!) from lectures, books, and reviews. Put useful information in the comments about when you might use the joseki.</p>
+            <p>I suggest entering joseki you learn (and understand!) from lectures, books, and reviews. Put useful information in the notes about when you might use the joseki.</p>
             <p>Then, do practice sessions in Joseki Cat in order to make sure they stay fresh in your mind.</p>
             <p>If you find that your sessions are nearly 100% correct, it's probably time to add some new joseki to your repertoire!</p>
           </Card>

@@ -277,7 +277,7 @@ export function PracticePage({ config }: { config: AppConfig }) {
           <p className="card-text">Click the board to continue.</p>
         </>)}
         {outcome?.kind === "success" && card("success", "Hooray!", <>
-          {outcome.comment && <p className="card-text">Your comment: "{outcome.comment}"</p>}
+          {outcome.comment && <p className="card-text">Joseki: "{outcome.comment}"</p>}
           <p className="card-text">Click the board to continue.</p>
         </>)}
         {outcome?.kind === "false_start" && card("info", "No Joseki Start Here!", <>
