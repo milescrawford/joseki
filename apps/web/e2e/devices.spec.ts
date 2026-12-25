@@ -58,6 +58,8 @@ const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Ev
 
 const stat = (page: Page, name: string) => page.getByRole("row", { name: new RegExp(`^${name}:`) }).getByRole("cell");
 const statValue = async (page: Page, name: string) => Number((await stat(page, name).innerText()).replace(/[,%\s]/g, ""));
+/** Today's score as saved on the device (the one shown counts up to it). */
+const savedScore = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem("dayScore") ?? "{}").score as number | undefined) ?? 0);
 
 /** Play the test joseki (15,3 13,2 16,5 in practice) to its end. */
 async function playJoseki(page: Page) {
@@ -74,12 +76,13 @@ async function playJoseki(page: Page) {
 test.describe.configure({ mode: "serial" });
 
 test("today's score and joseki carry over between devices", async ({ browser }) => {
+  Object.assign(server, { joseki: null, scores: null });
   // Phone: the first sign-in uploads the joseki kept in its browser; practice one.
   const phone = await device(browser, { data: LEGACY_DATA });
   await phone.goto("/");
   await playJoseki(phone);
-  await expect.poll(() => statValue(phone, "Score")).toBeGreaterThan(0);
-  const morning = await statValue(phone, "Score");
+  await expect.poll(() => savedScore(phone)).toBeGreaterThan(0);
+  const morning = await savedScore(phone);
 
   // Laptop, later: carries on from the phone's score, streak and combo.
   const laptop = await device(browser);
@@ -89,8 +92,8 @@ test("today's score and joseki carry over between devices", async ({ browser }) 
   await expect.poll(() => statValue(laptop, "Daily Streak")).toBe(1);
   await expect.poll(() => statValue(laptop, "Joseki Covered Today")).toBe(100);
   await playJoseki(laptop);
-  await expect.poll(() => statValue(laptop, "Score")).toBeGreaterThan(morning);
-  const afternoon = await statValue(laptop, "Score");
+  await expect.poll(() => savedScore(laptop)).toBeGreaterThan(morning);
+  const afternoon = await savedScore(laptop);
   await expect.poll(() => statValue(laptop, "Combo")).toBe(2);
 
   // Back to the phone, still open on the practice page: it shows the laptop's total.
