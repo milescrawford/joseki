@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyDayScore, normalizeDate, pointsFor, recordDay, recordFailure, recordSuccess, streakAsOf, successRatio } from "../src/index.js";
+import { emptyDayScore, laterToday, normalizeDate, parseToday, pointsFor, recordDay, recordFailure, recordSuccess, streakAsOf, successRatio } from "../src/index.js";
 
 describe("scoring", () => {
   it("matches the original formula", () => {
@@ -45,7 +45,7 @@ describe("scoring", () => {
   });
 });
 
-import { upgradeScores } from "../src/index.js";
+import { upgradeScores, type ScoreHistory } from "../src/index.js";
 
 describe("upgradeScores", () => {
   it("converts the old scores.json", () => {
@@ -55,5 +55,50 @@ describe("upgradeScores", () => {
   it("tolerates junk", () => {
     expect(upgradeScores({ streak: [{ date: "nope" }, null] })).toEqual({ highScore: 0, days: [] });
     expect(upgradeScores(null)).toEqual({ highScore: 0, days: [] });
+  });
+});
+
+describe("today state across devices", () => {
+  const state = (date: string, sessionAttempts: number, score: number) =>
+    ({ date, day: { ...emptyDayScore(), sessionAttempts, score }, correct: {} });
+
+  it("keeps the later day, then more attempts, then the higher score", () => {
+    const a = state("2026-12-24", 5, 100);
+    expect(laterToday(a, state("2026-12-25", 1, 0))!.date).toBe("2026-12-25");
+    expect(laterToday(a, state("2026-12-23", 9, 900))).toBe(a);
+    expect(laterToday(a, state("2026-12-24", 6, 50))!.day.sessionAttempts).toBe(6);
+    expect(laterToday(a, state("2026-12-24", 5, 120))!.day.score).toBe(120);
+    expect(laterToday(a, state("2026-12-24", 5, 100))).toBe(a);
+    expect(laterToday(undefined, a)).toBe(a);
+    expect(laterToday(a, undefined)).toBe(a);
+  });
+
+  it("keeps the higher score for a day and the later today state", () => {
+    let h: ScoreHistory = { highScore: 0, days: [] };
+    h = recordDay(h, { date: "2026-12-24", score: 500, highScore: 500, today: state("2026-12-24", 10, 500) });
+    // A device that hasn't seen the morning's practice saves a lower total: neither is lost.
+    h = recordDay(h, { date: "2026-12-24", score: 300, highScore: 500, today: state("2026-12-24", 4, 300) });
+    expect(h.days).toEqual([{ date: "2026-12-24", score: 500 }]);
+    expect(h.today!.day.score).toBe(500);
+    h = recordDay(h, { date: "2026-12-24", score: 800, highScore: 800, today: state("2026-12-24", 14, 800) });
+    expect(h.days).toEqual([{ date: "2026-12-24", score: 800 }]);
+    expect(h.today!.day.sessionAttempts).toBe(14);
+  });
+
+  it("leaves out today when no device has sent one", () => {
+    expect(recordDay({ highScore: 0, days: [] }, { date: "2026-12-24", score: 5, highScore: 5 })).toEqual({
+      highScore: 5, days: [{ date: "2026-12-24", score: 5 }],
+    });
+  });
+
+  it("checks a today state sent by a client", () => {
+    const ok = { date: "2026-1-5", day: { ...emptyDayScore(), score: 7, unique: { "12": true } }, correct: { "12": 1 } };
+    expect(parseToday(ok)).toEqual({ ...ok, date: "2026-01-05" });
+    expect(parseToday(null)).toBeUndefined();
+    expect(parseToday({ ...ok, date: "yesterday" })).toBeUndefined();
+    expect(parseToday({ ...ok, day: { ...ok.day, score: "7" } })).toBeUndefined();
+    expect(parseToday({ ...ok, day: { ...ok.day, unique: { a: 1 } } })).toBeUndefined();
+    expect(parseToday({ ...ok, correct: { a: -1 } })).toBeUndefined();
+    expect(parseToday({ ...ok, correct: undefined })).toBeUndefined();
   });
 });

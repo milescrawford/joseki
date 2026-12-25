@@ -69,8 +69,53 @@ const dayNumber = (s: string) => {
   return Date.UTC(y!, mo! - 1, d!) / 86_400_000;
 };
 
-/** Saved score history for a signed-in user. */
-export type ScoreHistory = { highScore: number; days: { date: string; score: number }[] };
+/**
+ * Today's practice as one device left it: the day's score and the correct answers per joseki (end
+ * point id). Kept with the score history so another device carries on from it later in the day.
+ */
+export type TodayState = { date: string; day: DayScore; correct: Record<string, number> };
+
+/**
+ * Which of two today states to keep: the later day; on the same day, the one with more attempts
+ * (attempts and score only grow during a day), then the higher score. A tie keeps `a`.
+ */
+export function laterToday(a: TodayState | undefined, b: TodayState | undefined): TodayState | undefined {
+  if (!a || !b) return a ?? b;
+  if (a.date !== b.date) return a.date > b.date ? a : b;
+  if (a.day.sessionAttempts !== b.day.sessionAttempts) return a.day.sessionAttempts > b.day.sessionAttempts ? a : b;
+  return b.day.score > a.day.score ? b : a;
+}
+
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+/** A today state sent by a client, checked and with its date normalized; undefined if it isn't one. */
+export function parseToday(input: unknown): TodayState | undefined {
+  const o = input as { date?: unknown; day?: Record<string, unknown>; correct?: unknown } | null;
+  if (!o || typeof o.date !== "string" || !o.day || typeof o.day !== "object") return undefined;
+  let date: string;
+  try {
+    date = normalizeDate(o.date);
+  } catch {
+    return undefined;
+  }
+  const d = o.day;
+  if (![d.sessionAttempts, d.sessionSuccess, d.combo, d.score, d.streak].every(isCount)) return undefined;
+  const unique = d.unique;
+  if (!unique || typeof unique !== "object" || !Object.values(unique).every((v) => v === true)) return undefined;
+  const correct = o.correct;
+  if (!correct || typeof correct !== "object" || !Object.values(correct).every(isCount)) return undefined;
+  return {
+    date,
+    day: {
+      sessionAttempts: d.sessionAttempts as number, sessionSuccess: d.sessionSuccess as number, combo: d.combo as number,
+      score: d.score as number, streak: d.streak as number, unique: { ...(unique as Record<string, true>) },
+    },
+    correct: { ...(correct as Record<string, number>) },
+  };
+}
+
+/** Saved score history for a signed-in user, with today's practice from the device that saved last. */
+export type ScoreHistory = { highScore: number; days: { date: string; score: number }[]; today?: TodayState };
 
 /** Consecutive days with a score, counting back from `today` (today or yesterday must be present). */
 export function streakAsOf(history: ScoreHistory, today: string): number {
@@ -86,16 +131,21 @@ export function streakAsOf(history: ScoreHistory, today: string): number {
   return streak;
 }
 
-/** Merge a day's result into the history, like the old /store-score. */
-export function recordDay(history: ScoreHistory, entry: { date: string; score: number; highScore: number }): ScoreHistory {
+/**
+ * Merge a day's result into the history, like the old /store-score. A day's score only grows, so the
+ * higher of two results for the same day is kept (one device may not have seen another's points yet).
+ * `today`, if given, replaces the stored today state when it is later (see `laterToday`).
+ */
+export function recordDay(history: ScoreHistory, entry: { date: string; score: number; highScore: number; today?: TodayState }): ScoreHistory {
   const date = normalizeDate(entry.date);
   const days = [...history.days];
   if (entry.score > 0) {
     const last = days[days.length - 1];
-    if (last && last.date === date) days[days.length - 1] = { date, score: entry.score };
+    if (last && last.date === date) days[days.length - 1] = { date, score: Math.max(last.score, entry.score) };
     else days.push({ date, score: entry.score });
   }
-  return { highScore: Math.max(history.highScore, entry.highScore), days };
+  const today = laterToday(history.today, entry.today);
+  return { highScore: Math.max(history.highScore, entry.highScore), days, ...(today ? { today } : {}) };
 }
 
 /**

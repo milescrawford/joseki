@@ -7,7 +7,8 @@ import { track } from "../analytics";
 import { Board, type Marker } from "../board/Board";
 import { useSmallBoard } from "../board/useSmallBoard";
 import type { AppConfig } from "../config";
-import { ConflictError, loadJoseki, saveJoseki as persist, signedIn } from "../data";
+import { ConflictError, loadJoseki, refreshJoseki, saveJoseki as persist, signedIn } from "../data";
+import { useOnReturn } from "../useOnReturn";
 
 /**
  * The joseki editor: one board showing a position of the library graph. Playing a stone moves to
@@ -55,6 +56,23 @@ export function EditPage({ config }: { config: AppConfig }) {
       (e: Error) => setError(e.message),
     );
   }, [config]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Back from another device: show the joseki saved there, staying on this position if it still exists.
+  useOnReturn(() => {
+    refreshJoseki(config).then(
+      (d) => {
+        if (!d) return;
+        const idx = indexLibrary(d);
+        const at = new Map(d.positions.map((p, i) => [p.id, i]));
+        // The line still holds if each step is still a move; else a way to the same position, else the empty board.
+        const holds = (l: string[]) => l.every((id, k) => at.has(id) && (k === 0 || idx.parents[at.get(id)!]!.some((e) => e.from === at.get(l[k - 1]!))));
+        setLib(d);
+        setLine((l) => (holds(l) ? l : at.has(l[l.length - 1]!) ? linePositions(idx, l[l.length - 1]!) : ["0"]));
+        setProblem(null);
+      },
+      (e) => console.error("Could not refresh joseki", e),
+    );
+  });
 
   const index = useMemo(() => (lib ? indexLibrary(lib) : null), [lib]);
   /** A thumbnail card per named point, sorted by name (the empty board first); built once per library change. */

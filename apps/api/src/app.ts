@@ -1,5 +1,5 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from "aws-lambda";
-import { normalizeDate, recordDay, streakAsOf, upgradeJosekiData, type ScoreHistory } from "@joseki/core";
+import { normalizeDate, parseToday, recordDay, streakAsOf, upgradeJosekiData, type ScoreHistory } from "@joseki/core";
 import { TooLargeError, type UserStore } from "./store.js";
 
 /** Request size cap (Lambda allows 6 MB). Stored data is gzipped; see store.ts. */
@@ -40,8 +40,9 @@ class HttpError extends Error {
  *                            rev 0 = only joseki saved before the graph exist (converted on load).
  *   PUT  /joseki          -> { data, baseRev } (data in any past format; stored as current) -> { rev },
  *                            or 409 { rev } if it was saved elsewhere since baseRev
- *   GET  /scores?date=D   -> { highScore, streak } as of local date D, or 404
- *   POST /scores          -> { date, score, highScore }: record today's result
+ *   GET  /scores?date=D   -> { highScore, streak, today? } as of local date D, or 404; today: the
+ *                            day's practice state as last saved, if it is from day D
+ *   POST /scores          -> { date, score, highScore, today? }: record today's result (and practice state)
  */
 export function createHandler(store: UserStore) {
   return async (e: Event): Promise<Result> => {
@@ -78,12 +79,19 @@ export function createHandler(store: UserStore) {
         case "GET /scores": {
           const date = e.queryStringParameters?.date;
           if (!date) throw new HttpError(400, "Missing date");
+          let day: string;
+          try {
+            day = normalizeDate(date);
+          } catch {
+            throw new HttpError(400, "Bad date");
+          }
           const h = (await store.get(userId, "SCORES")) as ScoreHistory | undefined;
           if (!h) return json(404, { error: "No stored scores" });
-          return json(200, { highScore: h.highScore, streak: streakAsOf(h, normalizeDate(date)) });
+          const today = h.today?.date === day ? h.today : undefined;
+          return json(200, { highScore: h.highScore, streak: streakAsOf(h, day), ...(today ? { today } : {}) });
         }
         case "POST /scores": {
-          const b = parseBody(e) as { date?: unknown; score?: unknown; highScore?: unknown };
+          const b = parseBody(e) as { date?: unknown; score?: unknown; highScore?: unknown; today?: unknown };
           if (typeof b.date !== "string" || typeof b.score !== "number" || typeof b.highScore !== "number")
             throw new HttpError(400, "Expected { date, score, highScore }");
           let date: string;
@@ -92,8 +100,10 @@ export function createHandler(store: UserStore) {
           } catch {
             throw new HttpError(400, "Bad date");
           }
+          const today = b.today === undefined ? undefined : parseToday(b.today);
+          if (b.today !== undefined && !today) throw new HttpError(400, "Bad today state");
           const h = ((await store.get(userId, "SCORES")) as ScoreHistory | undefined) ?? emptyHistory();
-          await store.put(userId, "SCORES", recordDay(h, { date, score: b.score, highScore: b.highScore }));
+          await store.put(userId, "SCORES", recordDay(h, { date, score: b.score, highScore: b.highScore, today }));
           return json(200, { stored: true });
         }
         default:

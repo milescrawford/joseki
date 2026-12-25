@@ -1,4 +1,4 @@
-import type { JosekiData } from "@joseki/core";
+import type { JosekiData, TodayState } from "@joseki/core";
 import { idToken } from "./auth";
 import type { AppConfig } from "./config";
 
@@ -42,15 +42,15 @@ export class Api {
     return (await Api.json<{ rev: number }>(r)).rev;
   }
 
-  async loadScores(date: string): Promise<{ highScore: number; streak: number } | null | undefined> {
+  async loadScores(date: string): Promise<{ highScore: number; streak: number; today?: TodayState } | null | undefined> {
     const r = await this.call("GET", `/scores?date=${encodeURIComponent(date)}`);
     if (!r) return undefined;
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`Could not load scores (${r.status})`);
-    return Api.json<{ highScore: number; streak: number }>(r);
+    return Api.json<{ highScore: number; streak: number; today?: TodayState }>(r);
   }
 
-  async saveScore(s: { date: string; score: number; highScore: number }): Promise<void> {
+  async saveScore(s: { date: string; score: number; highScore: number; today: TodayState }): Promise<void> {
     const r = await this.call("POST", "/scores", s);
     if (r && !r.ok) throw new Error(`Could not save score (${r.status})`);
   }

@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  correctCountsFor, endPointCount, endPointsCovered, localDate, Practice, practiceWeight, preparePractice, recordCorrect, recordFailure, recordSuccess, selectedStarts,
-  showEvent, startPoints, storeMove, successRatio, type DayScore, type PracticeEvent, type JosekiData, type Move, type ShownStone,
+  correctCountsFor, endPointCount, endPointsCovered, laterToday, localDate, Practice, practiceWeight, preparePractice, recordCorrect, recordFailure, recordSuccess, selectedStarts,
+  showEvent, startPoints, storeMove, successRatio, type DayScore, type PracticeEvent, type JosekiData, type Move, type ShownStone, type TodayState,
 } from "@joseki/core";
 import { track } from "../analytics";
 import { Board, type Marker } from "../board/Board";
 import type { AppConfig } from "../config";
-import { loadJoseki, loadServerScores, saveServerScore, signedIn } from "../data";
+import { loadJoseki, loadServerScores, refreshJoseki, saveServerScore, signedIn } from "../data";
 import {
   loadCorrectToday, loadDayScore, loadHighScore, loadPracticeStarts, markWelcomeSeen, saveCorrectToday, saveDayScore, saveHighScore,
   savePracticeStarts, welcomeSeen,
 } from "../storage";
 import { CountUp } from "./CountUp";
 import { useSmallBoard } from "../board/useSmallBoard";
+import { useOnReturn } from "../useOnReturn";
 
 const MOVE_DELAY_MS = 250;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -39,17 +40,6 @@ export function PracticePage({ config }: { config: AppConfig }) {
   const [boxRef, small] = useSmallBoard<HTMLDivElement>();
   const [nothingToPractice, setNothingToPractice] = useState(false);
 
-  useEffect(() => {
-    loadJoseki(config).then(setData, (e: Error) => setLoadError(e.message));
-    loadServerScores(config).then(
-      (r) => {
-        if (!r) return;
-        setHigh(loadHighScore());
-        setScore((s) => ({ ...s, streak: r.streak }));
-      },
-      (e) => console.error("Could not load scores", e),
-    );
-  }, [config]);
 
   const practice = useRef<Practice | null>(null);
   const busy = useRef(false);
@@ -65,6 +55,46 @@ export function PracticePage({ config }: { config: AppConfig }) {
   const correct = useRef(loadCorrectToday());
   const [high, setHigh] = useState(loadHighScore);
   const [showWelcome, setShowWelcome] = useState(() => !welcomeSeen());
+
+  /** Today's practice as kept on this device (nothing yet if the day has changed). */
+  const localToday = (): TodayState => {
+    const date = localDate();
+    return { date, day: loadDayScore(date), correct: correctCountsFor(loadCorrectToday(date), date) };
+  };
+  /** Carry on from `t`: show its score and lean away from its correct answers, here and on this device. */
+  const carryOn = (t: TodayState) => {
+    saveDayScore(t.day, t.date);
+    correct.current = { date: t.date, counts: t.correct };
+    saveCorrectToday(correct.current);
+    setScore(t.day);
+  };
+  /**
+   * Today's score, streak and high score: this device's, or another device's if it practiced more
+   * today since. Also starts a new day's score once the date has changed.
+   */
+  const syncScores = () => {
+    carryOn(localToday());
+    loadServerScores(config).then(
+      (r) => {
+        if (!r) return;
+        setHigh(loadHighScore());
+        const t = laterToday(localToday(), r.today);
+        if (t) carryOn({ ...t, day: { ...t.day, streak: r.streak } });
+      },
+      (e) => console.error("Could not load scores", e),
+    );
+  };
+
+  useEffect(() => {
+    loadJoseki(config).then(setData, (e: Error) => setLoadError(e.message));
+    syncScores();
+  }, [config]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Back from another device: pick up its joseki (a new round starts if they changed) and today's practice.
+  useOnReturn(() => {
+    refreshJoseki(config).then((d) => d && setData(d), (e) => console.error("Could not refresh joseki", e));
+    syncScores();
+  });
 
   /** Show events one by one, like the old app. */
   const show = useCallback(
@@ -96,7 +126,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
             saveDayScore(next, localDate());
             saveHighScore(next.score);
             setHigh(loadHighScore());
-            saveServerScore(config, next.score).catch((err) => console.error("Could not save score", err));
+            saveServerScore(config, { date: localDate(), day: next, correct: correct.current.counts })
+              .catch((err) => console.error("Could not save score", err));
             return next;
           });
           track({ name: "practice", label: "success" });
@@ -109,7 +140,8 @@ export function PracticePage({ config }: { config: AppConfig }) {
             setScore((s) => {
               const next = recordFailure(s);
               saveDayScore(next, localDate());
-              saveServerScore(config, next.score).catch((err) => console.error("Could not save score", err));
+              saveServerScore(config, { date: localDate(), day: next, correct: correctCountsFor(correct.current, localDate()) })
+                .catch((err) => console.error("Could not save score", err));
               return next;
             });
             track({ name: "practice", label: "fail" });

@@ -102,6 +102,23 @@ describe("API", () => {
     const { call } = setup();
     expect((await call("POST", "/scores", { body: { date: "yesterday", score: 1, highScore: 1 } })).status).toBe(400);
     expect((await call("POST", "/scores", { body: { score: 1 } })).status).toBe(400);
+    expect((await call("POST", "/scores", { body: { date: "2026-12-16", score: 1, highScore: 1, today: { date: "2026-12-16" } } })).status).toBe(400);
+    expect((await call("GET", "/scores", { query: { date: "soon" } })).status).toBe(400);
+  });
+
+  it("hands today's practice on to another device", async () => {
+    const { call } = setup();
+    const day = { sessionAttempts: 6, sessionSuccess: 5, combo: 3, score: 400, streak: 2, unique: { "12": true } };
+    const today = { date: "2026-12-16", day, correct: { "12": 2 } };
+    expect((await call("POST", "/scores", { body: { date: "2026-12-16", score: 400, highScore: 400, today } })).status).toBe(200);
+    // A device that hadn't seen it yet saves less: the morning's practice is kept.
+    const stale = { date: "2026-12-16", day: { ...day, sessionAttempts: 1, score: 50 }, correct: {} };
+    expect((await call("POST", "/scores", { body: { date: "2026-12-16", score: 50, highScore: 400, today: stale } })).status).toBe(200);
+    // Old clients send no today state.
+    expect((await call("POST", "/scores", { body: { date: "2026-12-16", score: 60, highScore: 400 } })).status).toBe(200);
+    expect((await call("GET", "/scores", { query: { date: "2026-12-16" } })).body).toEqual({ highScore: 400, streak: 1, today });
+    // The next day, yesterday's practice isn't handed on.
+    expect((await call("GET", "/scores", { query: { date: "2026-12-17" } })).body).toEqual({ highScore: 400, streak: 1 });
   });
 
   it("404s unknown routes", async () => {
